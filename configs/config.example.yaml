@@ -1,0 +1,28 @@
+server:
+  listen: ":8080"
+  console_prefix: "/console"
+  read_timeout_sec: 30
+  write_timeout_sec: 60
+
+database:
+  # Supported drivers: sqlite, postgres, mysql
+  driver: "sqlite"
+  dsn: "data/gateway.db"
+  max_open_conns: 25
+  max_idle_conns: 10
+  log_level: "warn"
+
+store:
+  # Supported drivers: memory (default single-node), redis (optional multi-node)
+  driver: "memory"
+  redis:
+    addr: "127.0.0.1:6379"
+    password: ""
+    db: 0
+    prefix: "apigw:"
+
+gateway:
+  key_header: "X-API-Key"
+  key_query: "api_key"
+  default_timeout_ms: 15000
+  max_inspect_bytes: 2097152

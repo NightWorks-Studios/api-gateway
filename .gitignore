@@ -1,0 +1,23 @@
+# Compiled binaries & runtime data
+/bin/
+/data/
+*.exe
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Local configs
+configs/config.yaml
+configs/config.local.yaml
+
+# Frontend build & dependencies
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

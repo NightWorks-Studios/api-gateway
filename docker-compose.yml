@@ -1,0 +1,21 @@
+services:
+  api-gateway:
+    build: .
+    container_name: api-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      GW_LISTEN: ":8080"
+      GW_CONSOLE_PREFIX: "/console"
+      GW_DB_DRIVER: "sqlite"
+      GW_DB_DSN: "/app/data/gateway.db"
+      # Optional: set a strong secret via host env so login tokens survive container restarts
+      GW_ADMIN_SECRET: "${GW_ADMIN_SECRET:-}"
+      # Optional: initial admin password (only used when creating the first admin account)
+      GW_DEFAULT_ADMIN_PASSWORD: "${GW_DEFAULT_ADMIN_PASSWORD:-}"
+      # Optional: comma-separated trusted reverse proxy IPs/CIDRs and allowed CORS origins
+      GW_TRUSTED_PROXIES: "${GW_TRUSTED_PROXIES:-}"
+      GW_ALLOWED_ORIGINS: "${GW_ALLOWED_ORIGINS:-}"
+    volumes:
+      - ./data:/app/data
