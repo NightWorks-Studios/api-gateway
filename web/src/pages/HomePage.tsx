@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { ArrowRight, Megaphone, ShieldCheck, Zap, Layers, Terminal } from 'lucide-react'
+import { ArrowRight, BookOpen, ExternalLink, Megaphone, ShieldCheck, Zap, Layers, Terminal } from 'lucide-react'
+import { ApiDocDrawer } from '../components/ApiDocDrawer'
 import { BrandLogo } from '../components/BrandLogo'
 import { apiRequest, type PublicCatalogItem, type PublicStatus, type User } from '../lib/api'
 import { formatMicro } from '../lib/utils'
@@ -16,6 +17,7 @@ export function HomePage({
 }) {
   const [catalog, setCatalog] = useState<PublicCatalogItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [docItem, setDocItem] = useState<PublicCatalogItem | null>(null)
 
   useEffect(() => {
     apiRequest<{ items: PublicCatalogItem[] }>('/public/catalog')
@@ -141,14 +143,24 @@ export function HomePage({
         )}
 
         <section className="mx-auto max-w-6xl px-4 py-12 md:px-6">
-          <div className="mb-5 flex items-end justify-between">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold tracking-tight">开放接口目录与定价</h2>
               <p className="text-xs text-zinc-500 mt-0.5">
-                以下为当前网关已上线的接口基准价，登录后可享受所属分组折扣
+                以下为当前网关已上线的接口基准价，点击「查看文档」查看参数说明与调用示例
               </p>
             </div>
-            <Badge variant="secondary">{catalog.length} 个接口</Badge>
+            <div className="flex items-center gap-2">
+              <a
+                href="/console/api/public/openapi.json"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                OpenAPI 3.0 JSON <ExternalLink className="h-3 w-3" />
+              </a>
+              <Badge variant="secondary">{catalog.length} 个接口</Badge>
+            </div>
           </div>
 
           <Card>
@@ -162,18 +174,19 @@ export function HomePage({
                       <th className="px-4 py-3 font-medium">计费模式</th>
                       <th className="px-4 py-3 font-medium">基准单价</th>
                       <th className="px-4 py-3 font-medium">说明</th>
+                      <th className="px-4 py-3 text-right font-medium">文档</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
                     {loading ? (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-xs text-zinc-400">
+                        <td colSpan={6} className="px-4 py-8 text-center text-xs text-zinc-400">
                           加载接口目录中...
                         </td>
                       </tr>
                     ) : catalog.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-xs text-zinc-400">
+                        <td colSpan={6} className="px-4 py-8 text-center text-xs text-zinc-400">
                           暂未发布公开接口，管理员可在后台「路由映射」中添加
                         </td>
                       </tr>
@@ -198,6 +211,11 @@ export function HomePage({
                               : `${currency}${formatMicro(item.price_micro)} / 次`}
                           </td>
                           <td className="px-4 py-3 text-xs text-zinc-500">{item.description || '—'}</td>
+                          <td className="px-4 py-3 text-right">
+                            <Button variant="outline" size="sm" onClick={() => setDocItem(item)}>
+                              <BookOpen className="h-3.5 w-3.5" /> 查看文档
+                            </Button>
+                          </td>
                         </tr>
                       ))
                     )}
@@ -232,6 +250,8 @@ export function HomePage({
           <span className="font-mono text-[11px] text-zinc-400">API Gateway</span>
         </div>
       </footer>
+
+      <ApiDocDrawer item={docItem} currencySymbol={currency} onClose={() => setDocItem(null)} />
     </div>
   )
 }

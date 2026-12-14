@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2, Link2, Activity, Play } from 'lucide-react'
+import { OpenAPISpecEditor } from '../components/OpenAPISpecEditor'
 import { RoutePlaygroundModal } from '../components/RoutePlaygroundModal'
 import {
   apiRequest,
@@ -423,6 +424,8 @@ export function RoutesPage({ currencySymbol }: { currencySymbol: string }) {
   const [rGroupLimits, setRGroupLimits] = useState<Record<string, { qps: string; rpm: string; rpd: string }>>({})
   const [rDesc, setRDesc] = useState('')
   const [rStatus, setRStatus] = useState('1')
+  const [rOpenAPISpec, setROpenAPISpec] = useState<Record<string, unknown> | undefined>(undefined)
+  const [rModalTab, setRModalTab] = useState<'basic' | 'openapi'>('basic')
   const [rSaving, setRSaving] = useState(false)
   const [rErr, setRErr] = useState('')
 
@@ -492,6 +495,8 @@ export function RoutesPage({ currencySymbol }: { currencySymbol: string }) {
     setRGroupLimits({})
     setRDesc('')
     setRStatus('1')
+    setROpenAPISpec(undefined)
+    setRModalTab('basic')
     setRErr('')
     setRouteModalOpen(true)
   }
@@ -525,6 +530,8 @@ export function RoutesPage({ currencySymbol }: { currencySymbol: string }) {
     setRGroupLimits(glMap)
     setRDesc(r.description || '')
     setRStatus(String(r.status ?? 1))
+    setROpenAPISpec(r.openapi_spec ? (r.openapi_spec as Record<string, unknown>) : undefined)
+    setRModalTab('basic')
     setRErr('')
     setRouteModalOpen(true)
   }
@@ -581,6 +588,7 @@ export function RoutesPage({ currencySymbol }: { currencySymbol: string }) {
           return Object.keys(out).length > 0 ? out : null
         })(),
         description: rDesc.trim(),
+        openapi_spec: rOpenAPISpec ?? null,
         status: parseInt(rStatus, 10),
       }
 
@@ -828,10 +836,41 @@ export function RoutesPage({ currencySymbol }: { currencySymbol: string }) {
         open={routeModalOpen}
         onClose={() => setRouteModalOpen(false)}
         title={editingRoute ? `编辑路由 #${editingRoute.id}` : '新建网关路由'}
-        description="支持静态路径、:param 路径参数与 *wildcard 通配符"
-        maxWidth="max-w-xl"
+        description="支持静态路径、:param 路径参数与 *wildcard 通配符，可配置 OpenAPI 3.0 接口文档"
+        maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSaveRoute} className="space-y-5">
+          <div className="flex items-center gap-1 border-b border-zinc-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setRModalTab('basic')}
+              className={
+                'rounded-md px-3 py-1.5 text-xs font-medium transition-colors ' +
+                (rModalTab === 'basic'
+                  ? 'bg-zinc-900 text-white'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900')
+              }
+            >
+              基础与计费
+            </button>
+            <button
+              type="button"
+              onClick={() => setRModalTab('openapi')}
+              className={
+                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ' +
+                (rModalTab === 'openapi'
+                  ? 'bg-zinc-900 text-white'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900')
+              }
+            >
+              OpenAPI 文档
+              {rOpenAPISpec ? (
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              ) : null}
+            </button>
+          </div>
+
+          <div className={rModalTab === 'basic' ? 'space-y-5' : 'hidden'}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
               <Label>路由名称</Label>
@@ -999,6 +1038,15 @@ export function RoutesPage({ currencySymbol }: { currencySymbol: string }) {
             <Label>接口说明 (展示在用户 API 目录中)</Label>
             <Input value={rDesc} onChange={(e) => setRDesc(e.target.value)} placeholder="简短描述该接口的功能与用途" />
           </div>
+          </div>
+
+          {rModalTab === 'openapi' ? (
+            <OpenAPISpecEditor
+              value={rOpenAPISpec}
+              onChange={setROpenAPISpec}
+              routePath={rPath}
+            />
+          ) : null}
 
           {rErr && <p className="text-xs text-zinc-900 bg-zinc-100 rounded-md px-3 py-2">{rErr}</p>}
 

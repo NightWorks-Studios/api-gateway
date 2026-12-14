@@ -249,3 +249,42 @@ func TestSecondPassHardening(t *testing.T) {
 		t.Fatalf("expected 400 for negative price_micro, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestOpenAPIEndpointAndValidation(t *testing.T) {
+	srv := newTestAdminServer(t)
+	adminTok := loginToken(t, srv, "admin", "admin123")
+
+	rec := secDoJSONReq(t, srv, http.MethodPost, "/console/api/admin/routes", adminTok, map[string]any{
+		"name":         "Echo API",
+		"path":         "/v1/echo/:id",
+		"methods":      []string{"POST"},
+		"require_auth": true,
+		"status":       1,
+		"billing_spec": map[string]any{"mode": "per_success", "price_micro": 5000},
+		"openapi_spec": map[string]any{
+			"summary": "Echo endpoint",
+			"parameters": []map[string]any{
+				{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "string"}},
+			},
+		},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create route with openapi_spec: %d %s", rec.Code, rec.Body.String())
+	}
+
+	oaRec := secDoJSONReq(t, srv, http.MethodGet, "/console/api/public/openapi.json", "", nil)
+	if oaRec.Code != http.StatusOK {
+		t.Fatalf("GET /public/openapi.json: %d %s", oaRec.Code, oaRec.Body.String())
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(oaRec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("invalid openapi json: %v", err)
+	}
+	if doc["openapi"] != "3.0.3" {
+		t.Fatalf("expected openapi 3.0.3, got %v", doc["openapi"])
+	}
+	paths, _ := doc["paths"].(map[string]any)
+	if _, ok := paths["/v1/echo/{id}"]; !ok {
+		t.Fatalf("expected converted path /v1/echo/{id} in paths, got %v", paths)
+	}
+}

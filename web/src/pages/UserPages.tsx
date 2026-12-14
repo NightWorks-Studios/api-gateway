@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react'
-import { Copy, Check, Plus, Trash2, KeyRound, Gift, Lock, Download, Megaphone, Search } from 'lucide-react'
+import { Copy, Check, Plus, Trash2, KeyRound, Gift, Lock, Download, Megaphone, Search, BookOpen, ExternalLink } from 'lucide-react'
 import {
   apiRequest,
   downloadCsv,
   type APIKeyItem,
+  type PublicCatalogItem,
   type TrendPoint,
   type User,
   type UserGroup,
 } from '../lib/api'
 import { formatMicro, toMicro, formatTime } from '../lib/utils'
+import { ApiDocDrawer } from '../components/ApiDocDrawer'
 import { TrendChart } from '../components/TrendChart'
 import {
   Badge,
@@ -477,18 +479,29 @@ export function KeysPage({ currency }: { currency: string }) {
 
 // ---------------- API Catalog ----------------
 export function CatalogPage({ currency }: { currency: string }) {
-  const [items, setItems] = useState<any[]>([])
+  const [items, setItems] = useState<PublicCatalogItem[]>([])
+  const [docItem, setDocItem] = useState<PublicCatalogItem | null>(null)
   useEffect(() => {
-    apiRequest<{ items: any[] }>('/user/catalog')
+    apiRequest<{ items: PublicCatalogItem[] }>('/user/catalog')
       .then((r) => setItems(r.items || []))
       .catch(() => {})
   }, [])
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">API 目录与定价</h1>
-        <p className="text-xs text-zinc-500 mt-0.5">当前网关开放调用的接口及您所在分组折后单价</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">API 目录与定价</h1>
+          <p className="text-xs text-zinc-500 mt-0.5">当前网关开放调用的接口及您所在分组折后单价，点击「查看文档」查看参数与示例</p>
+        </div>
+        <a
+          href="/console/api/public/openapi.json"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+        >
+          OpenAPI 3.0 JSON <ExternalLink className="h-3.5 w-3.5" />
+        </a>
       </div>
       <Card>
         <CardContent className="p-0">
@@ -502,6 +515,7 @@ export function CatalogPage({ currency }: { currency: string }) {
                   <th className="px-4 py-3 font-medium">计费模式</th>
                   <th className="px-4 py-3 font-medium">折后单价</th>
                   <th className="px-4 py-3 font-medium">说明</th>
+                  <th className="px-4 py-3 text-right font-medium">文档</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
@@ -517,9 +531,14 @@ export function CatalogPage({ currency }: { currency: string }) {
                     </td>
                     <td className="px-4 py-3"><Badge variant="outline">{it.billing_mode}</Badge></td>
                     <td className="px-4 py-3 font-mono text-xs">
-                      {it.billing_mode === 'free' ? '免费' : `${currency}${formatMicro(it.effective_price_micro)} / 次`}
+                      {it.billing_mode === 'free' ? '免费' : `${currency}${formatMicro(it.effective_price_micro ?? it.price_micro)} / 次`}
                     </td>
                     <td className="px-4 py-3 text-xs text-zinc-500">{it.description || '-'}</td>
+                    <td className="px-4 py-3 text-right">
+                      <Button variant="outline" size="sm" onClick={() => setDocItem(it)}>
+                        <BookOpen className="h-3.5 w-3.5" /> 查看文档
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -527,6 +546,7 @@ export function CatalogPage({ currency }: { currency: string }) {
           </div>
         </CardContent>
       </Card>
+      <ApiDocDrawer item={docItem} currencySymbol={currency} onClose={() => setDocItem(null)} />
     </div>
   )
 }

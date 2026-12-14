@@ -35,7 +35,8 @@ type Route struct {
 	RateLimitQPS int                              `gorm:"default:0" json:"rate_limit_qps"`
 	RateLimitRPD int                              `gorm:"default:0" json:"rate_limit_rpd"`
 	GroupLimits  JSONField[map[string]RateLimitRule] `gorm:"type:text" json:"group_limits"`
-	Description  string                 `gorm:"size:512" json:"description"`
+	OpenAPISpec  JSONField[map[string]any]           `gorm:"type:text" json:"openapi_spec,omitempty"`
+	Description  string                              `gorm:"size:512" json:"description"`
 	Status       int                    `gorm:"default:1;index" json:"status"`
 	CreatedAt    time.Time              `json:"created_at"`
 	UpdatedAt    time.Time              `json:"updated_at"`

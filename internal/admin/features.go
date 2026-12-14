@@ -111,16 +111,19 @@ func (s *Server) handlePublicCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type pubItem struct {
-		ID           uint     `json:"id"`
-		Name         string   `json:"name"`
-		Path         string   `json:"path"`
-		Methods      []string `json:"methods"`
-		RequireAuth  bool     `json:"require_auth"`
-		Description  string   `json:"description"`
-		BillingMode  string   `json:"billing_mode"`
-		PriceMicro   int64    `json:"price_micro"`
-		RateLimitRPM int      `json:"rate_limit_rpm"`
-		RateLimitQPS int      `json:"rate_limit_qps"`
+		ID              uint                  `json:"id"`
+		Name            string                `json:"name"`
+		Path            string                `json:"path"`
+		Methods         []string              `json:"methods"`
+		RequireAuth     bool                  `json:"require_auth"`
+		Description     string                `json:"description"`
+		BillingMode     string                `json:"billing_mode"`
+		PriceMicro      int64                 `json:"price_micro"`
+		ChargeCondition model.ChargeCondition `json:"charge_condition,omitempty"`
+		RateLimitRPM    int                   `json:"rate_limit_rpm"`
+		RateLimitQPS    int                   `json:"rate_limit_qps"`
+		RateLimitRPD    int                   `json:"rate_limit_rpd"`
+		OpenAPISpec     map[string]any        `json:"openapi_spec,omitempty"`
 	}
 	items := make([]pubItem, 0, len(routes))
 	for _, rt := range routes {
@@ -129,16 +132,19 @@ func (s *Server) handlePublicCatalog(w http.ResponseWriter, r *http.Request) {
 			mode = "free"
 		}
 		items = append(items, pubItem{
-			ID:           rt.ID,
-			Name:         rt.Name,
-			Path:         rt.Path,
-			Methods:      rt.Methods.Data,
-			RequireAuth:  rt.RequireAuth,
-			Description:  rt.Description,
-			BillingMode:  mode,
-			PriceMicro:   rt.BillingSpec.Data.PriceMicro,
-			RateLimitRPM: rt.RateLimitRPM,
-			RateLimitQPS: rt.RateLimitQPS,
+			ID:              rt.ID,
+			Name:            rt.Name,
+			Path:            rt.Path,
+			Methods:         rt.Methods.Data,
+			RequireAuth:     rt.RequireAuth,
+			Description:     rt.Description,
+			BillingMode:     mode,
+			PriceMicro:      rt.BillingSpec.Data.PriceMicro,
+			ChargeCondition: rt.BillingSpec.Data.ChargeCondition,
+			RateLimitRPM:    rt.RateLimitRPM,
+			RateLimitQPS:    rt.RateLimitQPS,
+			RateLimitRPD:    rt.RateLimitRPD,
+			OpenAPISpec:     rt.OpenAPISpec.Data,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})

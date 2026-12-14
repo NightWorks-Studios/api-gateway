@@ -157,17 +157,20 @@ func (s *Server) handleCatalogRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type catalogItem struct {
-		ID                  uint     `json:"id"`
-		Name                string   `json:"name"`
-		Path                string   `json:"path"`
-		Methods             []string `json:"methods"`
-		RequireAuth         bool     `json:"require_auth"`
-		Description         string   `json:"description"`
-		BillingMode         string   `json:"billing_mode"`
-		BasePriceMicro      int64    `json:"base_price_micro"`
-		EffectivePriceMicro int64    `json:"effective_price_micro"`
-		RateLimitRPM        int      `json:"rate_limit_rpm"`
-		RateLimitQPS        int      `json:"rate_limit_qps"`
+		ID                  uint                  `json:"id"`
+		Name                string                `json:"name"`
+		Path                string                `json:"path"`
+		Methods             []string              `json:"methods"`
+		RequireAuth         bool                  `json:"require_auth"`
+		Description         string                `json:"description"`
+		BillingMode         string                `json:"billing_mode"`
+		BasePriceMicro      int64                 `json:"base_price_micro"`
+		EffectivePriceMicro int64                 `json:"effective_price_micro"`
+		ChargeCondition     model.ChargeCondition `json:"charge_condition,omitempty"`
+		RateLimitRPM        int                   `json:"rate_limit_rpm"`
+		RateLimitQPS        int                   `json:"rate_limit_qps"`
+		RateLimitRPD        int                   `json:"rate_limit_rpd"`
+		OpenAPISpec         map[string]any        `json:"openapi_spec,omitempty"`
 	}
 
 	items := make([]catalogItem, 0, len(routes))
@@ -187,8 +190,11 @@ func (s *Server) handleCatalogRoutes(w http.ResponseWriter, r *http.Request) {
 			BillingMode:         mode,
 			BasePriceMicro:      spec.PriceMicro,
 			EffectivePriceMicro: billing.EffectivePrice(spec, discountRate),
+			ChargeCondition:     spec.ChargeCondition,
 			RateLimitRPM:        rt.RateLimitRPM,
 			RateLimitQPS:        rt.RateLimitQPS,
+			RateLimitRPD:        rt.RateLimitRPD,
+			OpenAPISpec:         rt.OpenAPISpec.Data,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

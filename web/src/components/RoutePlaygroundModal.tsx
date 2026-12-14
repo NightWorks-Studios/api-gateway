@@ -33,10 +33,61 @@ export function RoutePlaygroundModal({
   useEffect(() => {
     if (!route) return
     setMethod(route.methods && route.methods.length > 0 ? route.methods[0] : 'GET')
-    setPath(route.path)
-    setQuery('')
-    setHeadersJson('')
-    setBody('')
+    let resolvedPath = route.path
+    const queryParts: string[] = []
+    const headerMap: Record<string, string> = {}
+    let defaultBody = ''
+
+    const spec = route.openapi_spec as Record<string, unknown> | undefined
+    if (spec) {
+      if (Array.isArray(spec.parameters)) {
+        for (const raw of spec.parameters) {
+          const p = raw as Record<string, unknown>
+          const name = typeof p.name === 'string' ? p.name : ''
+          if (!name) continue
+          const schema = (p.schema as Record<string, unknown> | undefined) || {}
+          const sample = p.example !== undefined ? p.example : (schema.example !== undefined ? schema.example : schema.default)
+          if (sample === undefined) continue
+          if (p.in === 'path') {
+            resolvedPath = resolvedPath.replace(`:${name}`, String(sample)).replace(`{${name}}`, String(sample))
+          } else if (p.in === 'query') {
+            queryParts.push(`${encodeURIComponent(name)}=${encodeURIComponent(String(sample))}`)
+          } else if (p.in === 'header') {
+            headerMap[name] = String(sample)
+          }
+        }
+      }
+      const reqBody = spec.requestBody as Record<string, unknown> | undefined
+      const content = reqBody ? (reqBody.content as Record<string, unknown> | undefined) : undefined
+      const jsonMedia = content ? (content['application/json'] as Record<string, unknown> | undefined) : undefined
+      if (jsonMedia) {
+        if (jsonMedia.example !== undefined) {
+          defaultBody = typeof jsonMedia.example === 'string' ? jsonMedia.example : JSON.stringify(jsonMedia.example, null, 2)
+        } else {
+          const schema = jsonMedia.schema as Record<string, unknown> | undefined
+          const props = schema ? (schema.properties as Record<string, Record<string, unknown>> | undefined) : undefined
+          if (props) {
+            const sampleObj: Record<string, unknown> = {}
+            for (const [k, prop] of Object.entries(props)) {
+              if (prop.example !== undefined) sampleObj[k] = prop.example
+              else if (prop.default !== undefined) sampleObj[k] = prop.default
+              else if (Array.isArray(prop.enum) ? prop.enum.length > 0 : false) sampleObj[k] = (prop.enum as unknown[])[0]
+            }
+            if (Object.keys(sampleObj).length > 0) {
+              defaultBody = JSON.stringify(sampleObj, null, 2)
+            }
+          }
+        }
+        if (defaultBody) {
+          headerMap['Content-Type'] = 'application/json'
+        }
+      }
+    }
+
+    setPath(resolvedPath)
+    setQuery(queryParts.join('&'))
+    setHeadersJson(Object.keys(headerMap).length > 0 ? JSON.stringify(headerMap, null, 2) : '')
+    setBody(defaultBody)
     setResult(null)
     setErr('')
   }, [route])

@@ -145,6 +145,7 @@ func (s *Server) registerRoutes() {
 	// Public & Auth
 	s.mux.HandleFunc("GET "+api+"/public/status", s.handlePublicStatus)
 	s.mux.HandleFunc("GET "+api+"/public/catalog", s.handlePublicCatalog)
+	s.mux.HandleFunc("GET "+api+"/public/openapi.json", s.handlePublicOpenAPI)
 	s.mux.HandleFunc("POST "+api+"/auth/login", s.handleLogin)
 	s.mux.HandleFunc("POST "+api+"/auth/register", s.handleRegister)
 	s.mux.HandleFunc("GET "+api+"/auth/me", s.requireAuth(s.handleMe))

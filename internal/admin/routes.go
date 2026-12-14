@@ -54,6 +54,9 @@ func validateRouteBounds(rt model.Route) error {
 			return fmt.Errorf("group_limits[%s] values must be >= 0", k)
 		}
 	}
+	if err := validateOpenAPISpec(rt.OpenAPISpec.Data); err != nil {
+		return err
+	}
 	return nil
 }
 

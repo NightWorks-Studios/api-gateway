@@ -73,6 +73,11 @@ export interface PublicStatus {
   footer_text?: string
 }
 
+export interface ChargeCondition {
+  http_status?: number[]
+  json_match?: { path: string; operator: string; value?: any } | null
+}
+
 export interface PublicCatalogItem {
   id: number
   name: string
@@ -82,8 +87,13 @@ export interface PublicCatalogItem {
   description: string
   billing_mode: string
   price_micro: number
+  base_price_micro?: number
+  effective_price_micro?: number
+  charge_condition?: ChargeCondition
   rate_limit_rpm: number
   rate_limit_qps: number
+  rate_limit_rpd?: number
+  openapi_spec?: Record<string, any> | null
 }
 
 export interface TrendPoint {
@@ -190,6 +200,7 @@ export interface RouteItem {
   rate_limit_qps: number
   rate_limit_rpd?: number
   group_limits?: Record<string, RateLimitRule> | null
+  openapi_spec?: Record<string, any> | null
   description: string
   status: number
 }
