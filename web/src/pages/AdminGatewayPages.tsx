@@ -60,6 +60,9 @@ export function UpstreamsPage() {
   const [queryJson, setQueryJson] = useState('')
   const [timeoutMs, setTimeoutMs] = useState('15000')
   const [cbThreshold, setCbThreshold] = useState('5')
+  const [rateLimitQps, setRateLimitQps] = useState('0')
+  const [rateLimitRpm, setRateLimitRpm] = useState('0')
+  const [rateLimitRpd, setRateLimitRpd] = useState('0')
   const [status, setStatus] = useState('1')
   const [saving, setSaving] = useState(false)
   const [formErr, setFormErr] = useState('')
@@ -114,6 +117,9 @@ export function UpstreamsPage() {
     setQueryJson('')
     setTimeoutMs('15000')
     setCbThreshold('5')
+    setRateLimitQps('0')
+    setRateLimitRpm('0')
+    setRateLimitRpd('0')
     setStatus('1')
     setFormErr('')
     setModalOpen(true)
@@ -146,6 +152,9 @@ export function UpstreamsPage() {
     )
     setTimeoutMs(String(u.timeout_ms || 15000))
     setCbThreshold(String(u.cb_fail_threshold || 5))
+    setRateLimitQps(String(u.rate_limit_qps || 0))
+    setRateLimitRpm(String(u.rate_limit_rpm || 0))
+    setRateLimitRpd(String(u.rate_limit_rpd || 0))
     setStatus(String(u.status ?? 1))
     setFormErr('')
     setModalOpen(true)
@@ -176,6 +185,9 @@ export function UpstreamsPage() {
         default_query: Object.keys(default_query).length > 0 ? default_query : null,
         timeout_ms: parseInt(timeoutMs, 10) || 15000,
         cb_fail_threshold: parseInt(cbThreshold, 10) || 5,
+        rate_limit_qps: Math.max(0, parseInt(rateLimitQps, 10) || 0),
+        rate_limit_rpm: Math.max(0, parseInt(rateLimitRpm, 10) || 0),
+        rate_limit_rpd: Math.max(0, parseInt(rateLimitRpd, 10) || 0),
         status: parseInt(status, 10),
       }
 
@@ -226,7 +238,7 @@ export function UpstreamsPage() {
                   <th className="px-4 py-3 font-medium">ID / 名称</th>
                   <th className="px-4 py-3 font-medium">Base URL</th>
                   <th className="px-4 py-3 font-medium">鉴权方式</th>
-                  <th className="px-4 py-3 font-medium">超时 / 熔断</th>
+                  <th className="px-4 py-3 font-medium">超时 / 熔断 / 全局限流</th>
                   <th className="px-4 py-3 font-medium">状态</th>
                   <th className="px-4 py-3 font-medium text-right">操作</th>
                 </tr>
@@ -252,7 +264,18 @@ export function UpstreamsPage() {
                         <Badge variant="outline">{u.auth_type || 'none'}</Badge>
                       </td>
                       <td className="px-4 py-3 text-xs text-zinc-600">
-                        {u.timeout_ms}ms / {u.cb_fail_threshold}次
+                        <div>{u.timeout_ms}ms / {u.cb_fail_threshold}次</div>
+                        {((u.rate_limit_qps ?? 0) + (u.rate_limit_rpm ?? 0) + (u.rate_limit_rpd ?? 0)) > 0 ? (
+                          <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                            限流: {[
+                              u.rate_limit_qps ? (u.rate_limit_qps + ' QPS') : '',
+                              u.rate_limit_rpm ? (u.rate_limit_rpm + ' RPM') : '',
+                              u.rate_limit_rpd ? (u.rate_limit_rpd + ' RPD') : '',
+                            ].filter(Boolean).join(' · ')}
+                          </div>
+                        ) : (
+                          <div className="mt-0.5 text-[11px] text-zinc-400">全局不限流</div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant={u.status === 1 ? 'default' : 'secondary'}>
@@ -329,6 +352,21 @@ export function UpstreamsPage() {
             <div className="space-y-1">
               <Label>熔断失败阈值</Label>
               <Input type="number" value={cbThreshold} onChange={(e) => setCbThreshold(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-1">
+              <Label>全局 QPS (0 不限)</Label>
+              <Input type="number" min={0} value={rateLimitQps} onChange={(e) => setRateLimitQps(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label>全局 RPM (0 不限)</Label>
+              <Input type="number" min={0} value={rateLimitRpm} onChange={(e) => setRateLimitRpm(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label>全局 RPD / 日 (0 不限)</Label>
+              <Input type="number" min={0} value={rateLimitRpd} onChange={(e) => setRateLimitRpd(e.target.value)} />
             </div>
           </div>
 

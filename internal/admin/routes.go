@@ -39,6 +39,9 @@ func validateUpstreamBounds(u model.Upstream) error {
 	if u.MaxConcurrency < 0 || u.CBFailThreshold < 0 {
 		return fmt.Errorf("max_concurrency and cb_fail_threshold must be >= 0")
 	}
+	if u.RateLimitQPS < 0 || u.RateLimitRPM < 0 || u.RateLimitRPD < 0 {
+		return fmt.Errorf("upstream rate limits must be >= 0")
+	}
 	return nil
 }
 

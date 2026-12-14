@@ -19,6 +19,9 @@ type Upstream struct {
 	MaxRetries      int                          `gorm:"default:0" json:"max_retries"`
 	MaxConcurrency  int                          `gorm:"default:0" json:"max_concurrency"`
 	CBFailThreshold int                          `gorm:"default:5" json:"cb_fail_threshold"`
+	RateLimitQPS    int                          `gorm:"default:0" json:"rate_limit_qps"`
+	RateLimitRPM    int                          `gorm:"default:0" json:"rate_limit_rpm"`
+	RateLimitRPD    int                          `gorm:"default:0" json:"rate_limit_rpd"`
 	Status          int                          `gorm:"default:1;index" json:"status"`
 	CreatedAt       time.Time                    `json:"created_at"`
 	UpdatedAt       time.Time                    `json:"updated_at"`

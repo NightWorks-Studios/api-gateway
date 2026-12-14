@@ -17,6 +17,7 @@ import (
 
 	"api-gateway/internal/config"
 	"api-gateway/internal/model"
+	"api-gateway/internal/store"
 
 	"github.com/tidwall/gjson"
 )
@@ -45,12 +46,13 @@ type OnRequestDone func(ctx context.Context, r *http.Request, res BillingResult)
 
 // Engine is the core HTTP data-plane handler.
 type Engine struct {
-	cfg       config.GatewayConfig
-	snapshots *SnapshotManager
-	selector  *Selector
-	transport *http.Transport
-	guard     Guard
-	onDone    OnRequestDone
+	cfg         config.GatewayConfig
+	snapshots   *SnapshotManager
+	selector    *Selector
+	transport   *http.Transport
+	guard       Guard
+	rateLimiter store.RateLimiter
+	onDone      OnRequestDone
 }
 
 // IsBlockedUpstreamHost rejects cloud metadata hostnames and link-local IPs to prevent SSRF.
@@ -128,6 +130,64 @@ func (e *Engine) SetGuard(g Guard) {
 	e.guard = g
 }
 
+func (e *Engine) SetRateLimiter(rl store.RateLimiter) {
+	e.rateLimiter = rl
+}
+
+func (e *Engine) allowUpstream(ctx context.Context, up model.Upstream) bool {
+	if e.rateLimiter == nil {
+		return true
+	}
+	if up.RateLimitQPS > 0 {
+		ok, err := e.rateLimiter.Allow(ctx, fmt.Sprintf("rl:upstream:%d:qps", up.ID), up.RateLimitQPS, time.Second)
+		if err == nil {
+			if !ok {
+				return false
+			}
+		}
+	}
+	if up.RateLimitRPM > 0 {
+		ok, err := e.rateLimiter.Allow(ctx, fmt.Sprintf("rl:upstream:%d:rpm", up.ID), up.RateLimitRPM, time.Minute)
+		if err == nil {
+			if !ok {
+				return false
+			}
+		}
+	}
+	if up.RateLimitRPD > 0 {
+		ok, err := e.rateLimiter.Allow(ctx, fmt.Sprintf("rl:upstream:%d:rpd", up.ID), up.RateLimitRPD, 24*time.Hour)
+		if err == nil {
+			if !ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (e *Engine) selectBindingWithLimit(ctx context.Context, bindings []CompiledBinding) (CompiledBinding, bool, bool) {
+	remaining := bindings
+	rateLimited := false
+	for len(remaining) > 0 {
+		b, ok := e.selector.Select(remaining)
+		if !ok {
+			break
+		}
+		if e.allowUpstream(ctx, b.Upstream) {
+			return b, true, false
+		}
+		rateLimited = true
+		next := make([]CompiledBinding, 0, len(remaining)-1)
+		for _, cand := range remaining {
+			if cand.Upstream.ID != b.Upstream.ID {
+				next = append(next, cand)
+			}
+		}
+		remaining = next
+	}
+	return CompiledBinding{}, false, rateLimited
+}
+
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	snap := e.snapshots.Current()
@@ -155,18 +215,24 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	binding, ok := e.selector.Select(match.Compiled.Bindings)
+	binding, ok, rateLimited := e.selectBindingWithLimit(r.Context(), match.Compiled.Bindings)
 	if !ok {
+		status := http.StatusBadGateway
+		msg := "no healthy upstream available"
+		if rateLimited {
+			status = http.StatusTooManyRequests
+			msg = "upstream rate limit exceeded"
+		}
 		res := BillingResult{
 			Route:         match.Compiled.Route,
-			GatewayStatus: http.StatusBadGateway,
+			GatewayStatus: status,
 			Latency:       time.Since(start),
-			Err:           errors.New("no healthy upstream available"),
+			Err:           errors.New(msg),
 		}
 		if e.guard != nil {
 			e.guard.AfterProxy(r.Context(), r, decision, res)
 		}
-		writeJSONError(w, http.StatusBadGateway, "no healthy upstream available")
+		writeJSONError(w, status, msg)
 		return
 	}
 

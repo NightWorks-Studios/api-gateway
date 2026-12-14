@@ -47,6 +47,7 @@ func main() {
 	billingSvc := billing.NewService(db, storeBundle, cfg.Gateway)
 	engine := gateway.NewEngine(cfg.Gateway, snapshots, nil)
 	engine.SetGuard(billingSvc)
+	engine.SetRateLimiter(storeBundle.Limiter)
 
 	consolePrefix := config.NormalizePrefix(cfg.Server.ConsolePrefix)
 	adminSrv, err := admin.NewServer(db, storeBundle, consolePrefix)

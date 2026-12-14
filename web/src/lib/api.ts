@@ -172,6 +172,9 @@ export interface UpstreamItem {
   max_retries: number
   max_concurrency: number
   cb_fail_threshold: number
+  rate_limit_qps?: number
+  rate_limit_rpm?: number
+  rate_limit_rpd?: number
   status: number
 }
 
