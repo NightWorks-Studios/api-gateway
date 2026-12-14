@@ -294,6 +294,7 @@ func (s *Server) handleUpdateOptions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
+	normalized := make(map[string]string, len(req))
 	for k, v := range req {
 		k = strings.TrimSpace(k)
 		if k == "" {
@@ -307,17 +308,14 @@ func (s *Server) handleUpdateOptions(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "option value too large: "+k)
 			return
 		}
+		normalized[k] = v
 	}
-	if icon, ok := req["site_icon"]; ok && !isValidSiteIcon(icon) {
+	if icon, ok := normalized["site_icon"]; ok && !isValidSiteIcon(icon) {
 		writeErr(w, http.StatusBadRequest, "site_icon must be an http(s) URL or safe raster data:image URI")
 		return
 	}
 	err := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
-		for k, v := range req {
-			k = strings.TrimSpace(k)
-			if k == "" {
-				continue
-			}
+		for k, v := range normalized {
 			opt := model.SystemOption{Key: k, Value: v}
 			if err := tx.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "key"}},
@@ -332,6 +330,6 @@ func (s *Server) handleUpdateOptions(w http.ResponseWriter, r *http.Request) {
 		writeServerErr(w, err)
 		return
 	}
-	s.recordAudit(r, "update_options", "system", "options", "updated "+strconv.Itoa(len(req))+" keys")
+	s.recordAudit(r, "update_options", "system", "options", "updated "+strconv.Itoa(len(normalized))+" keys")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

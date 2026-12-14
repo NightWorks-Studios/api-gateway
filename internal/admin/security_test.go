@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"api-gateway/internal/config"
@@ -286,5 +288,93 @@ func TestOpenAPIEndpointAndValidation(t *testing.T) {
 	paths, _ := doc["paths"].(map[string]any)
 	if _, ok := paths["/v1/echo/{id}"]; !ok {
 		t.Fatalf("expected converted path /v1/echo/{id} in paths, got %v", paths)
+	}
+}
+
+func TestAuditSecurityHardeningFixes(t *testing.T) {
+	srv := newTestAdminServer(t)
+	adminTok := loginToken(t, srv, "admin", "admin123")
+
+	// 1. Trimmed site_icon key must NOT bypass validation
+	rec := secDoJSONReq(t, srv, http.MethodPut, "/console/api/admin/options", adminTok, map[string]string{
+		" site_icon ": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for whitespace-padded site_icon SVG bypass, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. redactTargetURL must redact default api_key when QueryName is empty
+	u, _ := url.Parse("https://api.example.com/v1?api_key=supersecret&foo=bar")
+	redacted := redactTargetURL(u, model.Upstream{AuthType: "api_key_query"})
+	if strings.Contains(redacted, "supersecret") {
+		t.Fatalf("expected default api_key query param redacted, got %s", redacted)
+	}
+
+	// 3. redactUpstream must redact AuthConfig.Vars
+	up := redactUpstream(model.Upstream{
+		AuthConfig: model.NewJSON(model.AuthConfig{
+			Token: "tok",
+			Vars:  map[string]string{"app_secret": "very-secret"},
+		}),
+	})
+	if up.AuthConfig.Data.Vars["app_secret"] != redactedSecret {
+		t.Fatalf("expected AuthConfig.Vars redacted, got %q", up.AuthConfig.Data.Vars["app_secret"])
+	}
+
+	// 4. Regular user endpoints must NOT leak internal cost, upstream_id, binding_id, or raw dial errors
+	regRec := secDoJSONReq(t, srv, http.MethodPost, "/console/api/auth/register", "", map[string]any{
+		"username": "normaluser",
+		"password": "password123",
+	})
+	if regRec.Code != http.StatusCreated {
+		t.Fatalf("register normaluser failed: %d %s", regRec.Code, regRec.Body.String())
+	}
+	var regResp struct {
+		Token string     `json:"token"`
+		User  model.User `json:"user"`
+	}
+	_ = json.Unmarshal(regRec.Body.Bytes(), &regResp)
+
+	_ = srv.db.Create(&model.UsageLog{
+		RequestID:     "req-leak-check",
+		UserID:        regResp.User.ID,
+		APIKeyID:      1,
+		RouteID:       1,
+		UpstreamID:    99,
+		BindingID:     88,
+		Method:        "GET",
+		RequestPath:   "/v1/test",
+		GatewayStatus: 502,
+		Charged:       true,
+		ChargeAmount:  1000,
+		CostAmount:    250,
+		ErrorMessage:  "dial tcp 127.0.0.1:9999: connect: connection refused",
+	}).Error
+
+	logsRec := secDoJSONReq(t, srv, http.MethodGet, "/console/api/user/logs", regResp.Token, nil)
+	if logsRec.Code != http.StatusOK {
+		t.Fatalf("GET /user/logs failed: %d %s", logsRec.Code, logsRec.Body.String())
+	}
+	bodyStr := logsRec.Body.String()
+	for _, leaked := range []string{"cost_amount", "upstream_id", "binding_id", "127.0.0.1:9999"} {
+		if strings.Contains(bodyStr, leaked) {
+			t.Fatalf("/user/logs leaked internal field/error %q: %s", leaked, bodyStr)
+		}
+	}
+
+	statsRec := secDoJSONReq(t, srv, http.MethodGet, "/console/api/user/stats", regResp.Token, nil)
+	if statsRec.Code != http.StatusOK {
+		t.Fatalf("GET /user/stats failed: %d %s", statsRec.Code, statsRec.Body.String())
+	}
+	if strings.Contains(statsRec.Body.String(), "total_cost") {
+		t.Fatalf("/user/stats leaked total_cost: %s", statsRec.Body.String())
+	}
+
+	trendRec := secDoJSONReq(t, srv, http.MethodGet, "/console/api/user/stats/trend?days=7", regResp.Token, nil)
+	if trendRec.Code != http.StatusOK {
+		t.Fatalf("GET /user/stats/trend failed: %d %s", trendRec.Code, trendRec.Body.String())
+	}
+	if strings.Contains(trendRec.Body.String(), `"cost"`) {
+		t.Fatalf("/user/stats/trend leaked cost: %s", trendRec.Body.String())
 	}
 }

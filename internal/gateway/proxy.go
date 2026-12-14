@@ -57,7 +57,7 @@ type Engine struct {
 
 // IsBlockedUpstreamHost rejects cloud metadata hostnames and link-local IPs to prevent SSRF.
 func IsBlockedUpstreamHost(host string) bool {
-	h := strings.ToLower(strings.TrimSpace(host))
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	if h == "" {
 		return true
 	}
@@ -102,7 +102,15 @@ func SafeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr
 				}
 			}
 		}
-		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		var lastErr error
+		for _, ipAddr := range ips {
+			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		return nil, lastErr
 	}
 }
 
@@ -316,11 +324,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rp.ServeHTTP(w, req)
 	result.Latency = time.Since(start)
+	afterCtx := context.WithoutCancel(r.Context())
 	if e.guard != nil {
-		e.guard.AfterProxy(r.Context(), r, decision, result)
+		e.guard.AfterProxy(afterCtx, r, decision, result)
 	}
 	if e.onDone != nil {
-		e.onDone(r.Context(), r, result)
+		e.onDone(afterCtx, r, result)
 	}
 }
 

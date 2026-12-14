@@ -22,7 +22,8 @@ import (
 func newSafeProbeClient(timeout time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: timeout}
 	tr := &http.Transport{
-		DialContext: gateway.SafeDialContext(dialer),
+		DialContext:       gateway.SafeDialContext(dialer),
+		DisableKeepAlives: true,
 	}
 	return &http.Client{
 		Timeout:   timeout,
@@ -41,12 +42,13 @@ func redactTargetURL(u *url.URL, up model.Upstream) string {
 	cp.User = nil
 	if strings.EqualFold(up.AuthType, "api_key_query") {
 		qn := strings.TrimSpace(up.AuthConfig.Data.QueryName)
-		if qn != "" {
-			q := cp.Query()
-			if q.Has(qn) {
-				q.Set(qn, redactedSecret)
-				cp.RawQuery = q.Encode()
-			}
+		if qn == "" {
+			qn = "api_key"
+		}
+		q := cp.Query()
+		if q.Has(qn) {
+			q.Set(qn, redactedSecret)
+			cp.RawQuery = q.Encode()
 		}
 	}
 	return cp.String()
@@ -394,7 +396,7 @@ func evaluateTestCharge(spec model.BillingSpec, status int, body []byte) bool {
 			if !ok {
 				return false
 			}
-		} else if status < 200 || status >= 300 {
+		} else if status != http.StatusOK {
 			return false
 		}
 		if cond.JSONMatch != nil && cond.JSONMatch.Path != "" {
@@ -403,9 +405,9 @@ func evaluateTestCharge(spec model.BillingSpec, status int, body []byte) bool {
 			case "exists":
 				return res.Exists()
 			case "ne":
-				return res.Exists() && res.String() != fmt.Sprintf("%v", cond.JSONMatch.Value)
+				return res.Exists() && fmt.Sprintf("%v", res.Value()) != fmt.Sprintf("%v", cond.JSONMatch.Value)
 			default:
-				return res.Exists() && res.String() == fmt.Sprintf("%v", cond.JSONMatch.Value)
+				return res.Exists() && fmt.Sprintf("%v", res.Value()) == fmt.Sprintf("%v", cond.JSONMatch.Value)
 			}
 		}
 		return true
@@ -431,6 +433,14 @@ func (s *Server) handleStatsTrend(adminScope bool) http.HandlerFunc {
 			q = q.Where("user_id = ?", c.UserID)
 		}
 
+		dayExpr := "SUBSTR(created_at, 1, 10)"
+		switch s.db.Dialector.Name() {
+		case "postgres":
+			dayExpr = "TO_CHAR(created_at, 'YYYY-MM-DD')"
+		case "mysql":
+			dayExpr = "DATE_FORMAT(created_at, '%Y-%m-%d')"
+		}
+
 		var rows []struct {
 			Day      string
 			Requests int64
@@ -440,12 +450,12 @@ func (s *Server) handleStatsTrend(adminScope bool) http.HandlerFunc {
 			Errors   int64
 		}
 		if err := q.Select(
-			"SUBSTR(created_at, 1, 10) AS day, " +
+			dayExpr + " AS day, " +
 				"COUNT(*) AS requests, " +
-				"SUM(CASE WHEN charged = 1 THEN 1 ELSE 0 END) AS charged, " +
-				"COALESCE(SUM(CASE WHEN charged = 1 THEN charge_amount ELSE 0 END), 0) AS revenue, " +
-				"COALESCE(SUM(CASE WHEN charged = 1 THEN cost_amount ELSE 0 END), 0) AS cost, " +
-				"SUM(CASE WHEN gateway_status >= 400 THEN 1 ELSE 0 END) AS errors",
+				"COALESCE(SUM(CASE WHEN charged = true THEN 1 ELSE 0 END), 0) AS charged, " +
+				"COALESCE(SUM(CASE WHEN charged = true THEN charge_amount ELSE 0 END), 0) AS revenue, " +
+				"COALESCE(SUM(CASE WHEN charged = true THEN cost_amount ELSE 0 END), 0) AS cost, " +
+				"COALESCE(SUM(CASE WHEN gateway_status >= 400 THEN 1 ELSE 0 END), 0) AS errors",
 		).Group("day").Scan(&rows).Error; err != nil {
 			writeServerErr(w, err)
 			return
@@ -456,7 +466,7 @@ func (s *Server) handleStatsTrend(adminScope bool) http.HandlerFunc {
 			Requests int64  `json:"requests"`
 			Charged  int64  `json:"charged"`
 			Revenue  int64  `json:"revenue"`
-			Cost     int64  `json:"cost"`
+			Cost     *int64 `json:"cost,omitempty"`
 			Errors   int64  `json:"errors"`
 		}
 
@@ -464,7 +474,12 @@ func (s *Server) handleStatsTrend(adminScope bool) http.HandlerFunc {
 		order := make([]string, 0, days)
 		for i := 0; i < days; i++ {
 			ds := startDay.AddDate(0, 0, i).Format("2006-01-02")
-			buckets[ds] = &dayBucket{Date: ds}
+			b := &dayBucket{Date: ds}
+			if adminScope {
+				zero := int64(0)
+				b.Cost = &zero
+			}
+			buckets[ds] = b
 			order = append(order, ds)
 		}
 
@@ -473,7 +488,10 @@ func (s *Server) handleStatsTrend(adminScope bool) http.HandlerFunc {
 				b.Requests = row.Requests
 				b.Charged = row.Charged
 				b.Revenue = row.Revenue
-				b.Cost = row.Cost
+				if adminScope {
+					cost := row.Cost
+					b.Cost = &cost
+				}
 				b.Errors = row.Errors
 			}
 		}

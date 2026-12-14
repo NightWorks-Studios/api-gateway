@@ -72,12 +72,18 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 	}
 	codeStr := strings.TrimSpace(req.Code)
 
+	var errRedeemInvalid = errors.New("invalid or already used redemption code")
+	var errRedeemUsed = errors.New("redemption code already used")
+
 	var credited int64
 	var newBalance int64
 	err := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var rdm model.RedemptionCode
 		if err := tx.Where("code = ? AND status = ?", codeStr, model.StatusEnabled).First(&rdm).Error; err != nil {
-			return errors.New("invalid or already used redemption code")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errRedeemInvalid
+			}
+			return err
 		}
 		now := time.Now()
 		res := tx.Model(&model.RedemptionCode{}).
@@ -91,7 +97,7 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return errors.New("redemption code already used")
+			return errRedeemUsed
 		}
 
 		var u model.User
@@ -118,13 +124,66 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 		}).Error
 	})
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		if errors.Is(err, errRedeemInvalid) || errors.Is(err, errRedeemUsed) {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeServerErr(w, err)
 		return
 	}
 	if s.store != nil && s.store.Quota != nil {
 		_ = s.store.Quota.Credit(r.Context(), c.UserID, credited)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"credited": credited, "balance": newBalance})
+}
+
+type userUsageLogDTO struct {
+	ID             uint      `json:"id"`
+	RequestID      string    `json:"request_id"`
+	UserID         uint      `json:"user_id"`
+	APIKeyID       uint      `json:"api_key_id"`
+	RouteID        uint      `json:"route_id"`
+	Method         string    `json:"method"`
+	RequestPath    string    `json:"request_path"`
+	UpstreamStatus int       `json:"upstream_status"`
+	GatewayStatus  int       `json:"gateway_status"`
+	Charged        bool      `json:"charged"`
+	ChargeAmount   int64     `json:"charge_amount"`
+	LatencyMs      int64     `json:"latency_ms"`
+	ClientIP       string    `json:"client_ip"`
+	ErrorMessage   string    `json:"error_message"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+func sanitizeUserError(msg string) string {
+	if strings.TrimSpace(msg) == "" {
+		return ""
+	}
+	return "upstream request failed"
+}
+
+func toUserUsageLogs(items []model.UsageLog) []userUsageLogDTO {
+	out := make([]userUsageLogDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, userUsageLogDTO{
+			ID:             it.ID,
+			RequestID:      it.RequestID,
+			UserID:         it.UserID,
+			APIKeyID:       it.APIKeyID,
+			RouteID:        it.RouteID,
+			Method:         it.Method,
+			RequestPath:    it.RequestPath,
+			UpstreamStatus: it.UpstreamStatus,
+			GatewayStatus:  it.GatewayStatus,
+			Charged:        it.Charged,
+			ChargeAmount:   it.ChargeAmount,
+			LatencyMs:      it.LatencyMs,
+			ClientIP:       it.ClientIP,
+			ErrorMessage:   sanitizeUserError(it.ErrorMessage),
+			CreatedAt:      it.CreatedAt,
+		})
+	}
+	return out
 }
 
 func (s *Server) handleListLogs(adminScope bool) http.HandlerFunc {
@@ -165,6 +224,11 @@ func (s *Server) handleListLogs(adminScope bool) http.HandlerFunc {
 				writeServerErr(w, err)
 				return
 			}
+			if !adminScope {
+				for i := range csvItems {
+					csvItems[i].ErrorMessage = sanitizeUserError(csvItems[i].ErrorMessage)
+				}
+			}
 			writeLogsCSV(w, csvItems)
 			return
 		}
@@ -178,11 +242,15 @@ func (s *Server) handleListLogs(adminScope bool) http.HandlerFunc {
 			writeServerErr(w, err)
 			return
 		}
+		var respItems any = items
+		if !adminScope {
+			respItems = toUserUsageLogs(items)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"total":     total,
 			"page":      page,
 			"page_size": pageSize,
-			"items":     items,
+			"items":     respItems,
 		})
 	}
 }
@@ -203,7 +271,7 @@ func (s *Server) handleStats(adminScope bool) http.HandlerFunc {
 		}
 		_ = q.Select(
 			"COUNT(*) as total_requests, " +
-				"SUM(CASE WHEN charged = 1 THEN 1 ELSE 0 END) as charged_count, " +
+				"COALESCE(SUM(CASE WHEN charged = true THEN 1 ELSE 0 END), 0) as charged_count, " +
 				"COALESCE(SUM(charge_amount), 0) as total_revenue, " +
 				"COALESCE(SUM(cost_amount), 0) as total_cost",
 		).Scan(&agg).Error
@@ -212,9 +280,9 @@ func (s *Server) handleStats(adminScope bool) http.HandlerFunc {
 			"total_requests": agg.TotalRequests,
 			"charged_count":  agg.ChargedCount,
 			"total_revenue":  agg.TotalRevenue,
-			"total_cost":     agg.TotalCost,
 		}
 		if adminScope {
+			resp["total_cost"] = agg.TotalCost
 			var usersCount, routesCount, upstreamsCount int64
 			_ = s.db.Model(&model.User{}).Count(&usersCount).Error
 			_ = s.db.Model(&model.Route{}).Count(&routesCount).Error

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { ArrowRight, BookOpen, ExternalLink, Megaphone, ShieldCheck, Zap, Layers, Terminal } from 'lucide-react'
 import { ApiDocDrawer } from '../components/ApiDocDrawer'
 import { BrandLogo } from '../components/BrandLogo'
-import { apiRequest, type PublicCatalogItem, type PublicStatus, type User } from '../lib/api'
+import { apiRequest, getConsoleBase, type PublicCatalogItem, type PublicStatus, type User } from '../lib/api'
 import { formatMicro } from '../lib/utils'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '../components/ui/primitives'
 
@@ -152,7 +152,7 @@ export function HomePage({
             </div>
             <div className="flex items-center gap-2">
               <a
-                href="/console/api/public/openapi.json"
+                href={`${getConsoleBase()}/api/public/openapi.json`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"

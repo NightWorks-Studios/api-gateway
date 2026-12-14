@@ -335,28 +335,35 @@ func (s *Service) flushBatch(events []settleEvent) {
 		}
 	}
 
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.CreateInBatches(&logs, 100).Error; err != nil {
-			return err
-		}
-		for uid, amt := range userSpend {
-			if err := tx.Model(&model.User{}).Where("id = ?", uid).Updates(map[string]any{
-				"balance":    gorm.Expr("balance - ?", amt),
-				"used_quota": gorm.Expr("used_quota + ?", amt),
-			}).Error; err != nil {
+	var err error
+	backoff := 50 * time.Millisecond
+	for attempt := 0; attempt < 3; attempt++ {
+		err = s.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.CreateInBatches(&logs, 100).Error; err != nil {
 				return err
 			}
-		}
-		for kid, amt := range keySpend {
-			if err := tx.Model(&model.APIKey{}).Where("id = ?", kid).Update("quota_used", gorm.Expr("quota_used + ?", amt)).Error; err != nil {
-				return err
+			for uid, amt := range userSpend {
+				if err := tx.Model(&model.User{}).Where("id = ?", uid).Updates(map[string]any{
+					"balance":    gorm.Expr("balance - ?", amt),
+					"used_quota": gorm.Expr("used_quota + ?", amt),
+				}).Error; err != nil {
+					return err
+				}
 			}
+			for kid, amt := range keySpend {
+				if err := tx.Model(&model.APIKey{}).Where("id = ?", kid).Update("quota_used", gorm.Expr("quota_used + ?", amt)).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err == nil {
+			return
 		}
-		return nil
-	})
-	if err != nil {
-		log.Printf("billing flushBatch failed: %v", err)
+		time.Sleep(backoff)
+		backoff *= 3
 	}
+	log.Printf("billing flushBatch failed after retries (%d events): %v", len(events), err)
 }
 
 func newRequestID() string {

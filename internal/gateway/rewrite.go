@@ -102,9 +102,23 @@ func rewriteHeaders(in http.Header, spec model.HeaderRuleSpec, rctx RewriteConte
 	out := make(http.Header)
 
 	dropSet := map[string]struct{}{
-		"authorization": {},
-		"host":          {},
-		"connection":    {},
+		"authorization":       {},
+		"host":                {},
+		"connection":          {},
+		"keep-alive":          {},
+		"proxy-authenticate":  {},
+		"proxy-authorization": {},
+		"te":                  {},
+		"trailers":            {},
+		"transfer-encoding":   {},
+		"upgrade":             {},
+	}
+	for _, connVal := range in.Values("Connection") {
+		for _, field := range strings.Split(connVal, ",") {
+			if f := strings.ToLower(strings.TrimSpace(field)); f != "" {
+				dropSet[f] = struct{}{}
+			}
+		}
 	}
 	if rctx.KeyHeader != "" {
 		dropSet[strings.ToLower(rctx.KeyHeader)] = struct{}{}

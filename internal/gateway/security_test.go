@@ -130,3 +130,29 @@ func TestEvaluateChargeGzipAndPerCallAndLargeBody(t *testing.T) {
 		t.Fatalf("response body was truncated: got %d want %d", len(fullRead), len(largeBody))
 	}
 }
+
+func TestRewriteStripsHopByHopAndMetadataDot(t *testing.T) {
+	in := make(http.Header)
+	in.Set("Connection", "keep-alive, X-Custom-Hop")
+	in.Set("Keep-Alive", "timeout=5")
+	in.Set("Upgrade", "websocket")
+	in.Set("Proxy-Authorization", "Basic secret")
+	in.Set("Transfer-Encoding", "chunked")
+	in.Set("X-Custom-Hop", "drop-me")
+	in.Set("X-Safe-Header", "keep-me")
+
+	out := rewriteHeaders(in, model.HeaderRuleSpec{PassthroughAll: true}, RewriteContext{
+		Upstream: model.Upstream{},
+	})
+	for _, forbidden := range []string{"Connection", "Keep-Alive", "Upgrade", "Proxy-Authorization", "Transfer-Encoding", "X-Custom-Hop"} {
+		if v := out.Get(forbidden); v != "" {
+			t.Fatalf("hop-by-hop header %s must be stripped, got %q", forbidden, v)
+		}
+	}
+	if got := out.Get("X-Safe-Header"); got != "keep-me" {
+		t.Fatalf("expected X-Safe-Header preserved, got %q", got)
+	}
+	if !IsBlockedUpstreamHost("metadata.google.internal.") {
+		t.Fatalf("trailing-dot metadata hostname must be blocked")
+	}
+}

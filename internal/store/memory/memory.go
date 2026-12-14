@@ -177,6 +177,17 @@ func (rl *RateLimiter) Allow(_ context.Context, key string, limit int, window ti
 					delete(s.windows, k)
 				}
 			}
+			// Hard cap to prevent unbounded memory growth (OOM DoS) under high-cardinality attacks.
+			if len(s.windows) >= maxLimiterKeysPerShard {
+				evicted := 0
+				for k := range s.windows {
+					delete(s.windows, k)
+					evicted++
+					if evicted >= 256 {
+						break
+					}
+				}
+			}
 		}
 		entry = &rlEntry{}
 		s.windows[key] = entry

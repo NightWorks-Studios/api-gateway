@@ -25,12 +25,23 @@ func TestClientIPWithTrustedSpoofing(t *testing.T) {
 		t.Fatalf("non-matching trusted CIDR should ignore XFF, got %s", got)
 	}
 
-	// Trusted proxy: should honor X-Forwarded-For
+	// Trusted proxy: should honor rightmost non-trusted IP in X-Forwarded-For
 	reqProxy := httptest.NewRequest(http.MethodGet, "http://gw.local/test", nil)
 	reqProxy.RemoteAddr = "10.1.2.3:4444"
-	reqProxy.Header.Set("X-Forwarded-For", "198.51.100.9, 10.1.2.3")
+	reqProxy.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.9, 10.1.2.3")
 	if got := ClientIPWithTrusted(reqProxy, []string{"10.0.0.0/8"}); got != "198.51.100.9" {
-		t.Fatalf("trusted proxy should honor XFF, got %s", got)
+		t.Fatalf("trusted proxy should return rightmost non-trusted XFF IP, got %s", got)
+	}
+
+	// IPv4-mapped IPv6 remote and whitelist matching
+	reqV6Mapped := httptest.NewRequest(http.MethodGet, "http://gw.local/test", nil)
+	reqV6Mapped.RemoteAddr = "[::ffff:10.1.2.3]:4444"
+	reqV6Mapped.Header.Set("X-Forwarded-For", "::ffff:198.51.100.9")
+	if got := ClientIPWithTrusted(reqV6Mapped, []string{"10.0.0.0/8"}); got != "198.51.100.9" {
+		t.Fatalf("ipv4-mapped ipv6 should unmap properly, got %s", got)
+	}
+	if !isIPAllowed("::ffff:127.0.0.1", []string{"127.0.0.1"}) {
+		t.Fatalf("ipv4-mapped ipv6 should match ipv4 whitelist entry")
 	}
 }
 

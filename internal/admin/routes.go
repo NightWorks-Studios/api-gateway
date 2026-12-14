@@ -77,6 +77,17 @@ func redactUpstream(u model.Upstream) model.Upstream {
 	if u.AuthConfig.Data.Password != "" {
 		u.AuthConfig.Data.Password = redactedSecret
 	}
+	if len(u.AuthConfig.Data.Vars) > 0 {
+		redactedVars := make(map[string]string, len(u.AuthConfig.Data.Vars))
+		for k, v := range u.AuthConfig.Data.Vars {
+			if v != "" {
+				redactedVars[k] = redactedSecret
+			} else {
+				redactedVars[k] = ""
+			}
+		}
+		u.AuthConfig.Data.Vars = redactedVars
+	}
 	return u
 }
 
@@ -151,6 +162,15 @@ func (s *Server) handleUpdateUpstream(w http.ResponseWriter, r *http.Request) {
 	}
 	if payload.AuthConfig.Data.Password == "" || payload.AuthConfig.Data.Password == redactedSecret {
 		payload.AuthConfig.Data.Password = existing.AuthConfig.Data.Password
+	}
+	if len(payload.AuthConfig.Data.Vars) > 0 && len(existing.AuthConfig.Data.Vars) > 0 {
+		for k, v := range payload.AuthConfig.Data.Vars {
+			if v == redactedSecret {
+				if orig, exists := existing.AuthConfig.Data.Vars[k]; exists {
+					payload.AuthConfig.Data.Vars[k] = orig
+				}
+			}
+		}
 	}
 	payload.ID = id
 	payload.CreatedAt = existing.CreatedAt

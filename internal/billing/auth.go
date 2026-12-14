@@ -70,23 +70,34 @@ func ClientIP(r *http.Request) string {
 }
 
 // ClientIPWithTrusted trusts X-Forwarded-For / X-Real-IP ONLY when RemoteAddr belongs to trustedProxies.
+// It walks X-Forwarded-For from right to left, skipping trusted proxy hops to prevent client-side spoofing.
 func ClientIPWithTrusted(r *http.Request, trustedProxies []string) string {
 	remoteHost := strings.TrimSpace(r.RemoteAddr)
 	if host, _, err := net.SplitHostPort(remoteHost); err == nil {
 		remoteHost = host
 	}
+	if addr, err := netip.ParseAddr(remoteHost); err == nil {
+		remoteHost = addr.Unmap().String()
+	}
 	if len(trustedProxies) > 0 && isIPAllowed(remoteHost, trustedProxies) {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			if idx := strings.IndexByte(xff, ','); idx >= 0 {
-				if cand := strings.TrimSpace(xff[:idx]); cand != "" {
-					return cand
+			parts := strings.Split(xff, ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.TrimSpace(parts[i])
+				addr, err := netip.ParseAddr(cand)
+				if err != nil {
+					continue
 				}
-			} else if cand := strings.TrimSpace(xff); cand != "" {
-				return cand
+				unmapped := addr.Unmap().String()
+				if !isIPAllowed(unmapped, trustedProxies) {
+					return unmapped
+				}
 			}
 		}
 		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-			return xri
+			if addr, err := netip.ParseAddr(xri); err == nil {
+				return addr.Unmap().String()
+			}
 		}
 	}
 	return remoteHost
@@ -100,6 +111,7 @@ func isIPAllowed(clientIP string, whitelist []string) bool {
 	if err != nil {
 		return false
 	}
+	addr = addr.Unmap()
 	for _, entry := range whitelist {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
@@ -109,7 +121,7 @@ func isIPAllowed(clientIP string, whitelist []string) bool {
 			if prefix, err := netip.ParsePrefix(entry); err == nil && prefix.Contains(addr) {
 				return true
 			}
-		} else if allowed, err := netip.ParseAddr(entry); err == nil && allowed == addr {
+		} else if allowed, err := netip.ParseAddr(entry); err == nil && allowed.Unmap() == addr {
 			return true
 		}
 	}

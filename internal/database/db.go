@@ -81,15 +81,20 @@ func configurePool(db *gorm.DB, driver string, cfg config.DatabaseConfig) error 
 	if err != nil {
 		return err
 	}
+	if driver == "" || driver == "sqlite" || driver == "sqlite3" {
+		// SQLite supports a single writer at a time; pinning the pool to 1 connection
+		// guarantees PRAGMA busy_timeout applies to every query and avoids SQLITE_BUSY.
+		sqlDB.SetMaxOpenConns(1)
+		sqlDB.SetMaxIdleConns(1)
+		db.Exec("PRAGMA journal_mode=WAL;")
+		db.Exec("PRAGMA busy_timeout=5000;")
+		return nil
+	}
 	if cfg.MaxOpenConns > 0 {
 		sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
 	}
 	if cfg.MaxIdleConns > 0 {
 		sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
-	}
-	if driver == "" || driver == "sqlite" || driver == "sqlite3" {
-		db.Exec("PRAGMA journal_mode=WAL;")
-		db.Exec("PRAGMA busy_timeout=5000;")
 	}
 	return nil
 }
