@@ -81,14 +81,16 @@ func (s *Service) BeforeProxy(ctx context.Context, r *http.Request, route model.
 		DiscountRate: 10000,
 	}
 
+	rawKey := ExtractAPIKey(r, s.cfg.KeyHeader, s.cfg.KeyQuery)
 	if !route.RequireAuth {
-		if err := s.checkRateLimit(ctx, fmt.Sprintf("rl:route:%d:ip:%s", route.ID, clientIP), route.RateLimitQPS, route.RateLimitRPM, route.RateLimitRPD); err != nil {
-			return nil, err
+		if rawKey == "" {
+			if err := s.checkRateLimit(ctx, fmt.Sprintf("rl:route:%d:ip:%s", route.ID, clientIP), route.RateLimitQPS, route.RateLimitRPM, route.RateLimitRPD); err != nil {
+				return nil, err
+			}
+			return dec, nil
 		}
-		return dec, nil
 	}
 
-	rawKey := ExtractAPIKey(r, s.cfg.KeyHeader, s.cfg.KeyQuery)
 	if rawKey == "" {
 		return nil, &gateway.GuardError{Status: http.StatusUnauthorized, Message: "missing api key"}
 	}
