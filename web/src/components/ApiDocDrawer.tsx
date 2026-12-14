@@ -71,6 +71,57 @@ function extractBodyContent(spec: Record<string, any> | null | undefined) {
   }
 }
 
+function formatSchemaConstraints(schema: any): string[] {
+  if (!schema || typeof schema !== 'object') return []
+  const tags: string[] = []
+
+  const hasMin = typeof schema.minimum === 'number'
+  const hasMax = typeof schema.maximum === 'number'
+  const hasExMin = typeof schema.exclusiveMinimum === 'number'
+  const hasExMax = typeof schema.exclusiveMaximum === 'number'
+  if (hasMin || hasMax || hasExMin || hasExMax) {
+    const low = hasExMin ? `${schema.exclusiveMinimum} < ` : (hasMin ? `${schema.minimum} ≤ ` : '')
+    const high = hasExMax ? ` < ${schema.exclusiveMaximum}` : (hasMax ? ` ≤ ${schema.maximum}` : '')
+    if (low ? Boolean(high) : false) {
+      tags.push(`范围 ${low}x${high}`)
+    } else if (hasExMin) {
+      tags.push(`> ${schema.exclusiveMinimum}`)
+    } else if (hasMin) {
+      tags.push(`≥ ${schema.minimum}`)
+    } else if (hasExMax) {
+      tags.push(`< ${schema.exclusiveMaximum}`)
+    } else if (hasMax) {
+      tags.push(`≤ ${schema.maximum}`)
+    }
+  }
+
+  const hasMinItems = typeof schema.minItems === 'number'
+  const hasMaxItems = typeof schema.maxItems === 'number'
+  if (hasMinItems ? hasMaxItems : false) {
+    tags.push(`数量 ${schema.minItems}~${schema.maxItems} 项`)
+  } else if (hasMinItems) {
+    tags.push(`最少 ${schema.minItems} 项`)
+  } else if (hasMaxItems) {
+    tags.push(`最多 ${schema.maxItems} 项`)
+  }
+
+  const hasMinLen = typeof schema.minLength === 'number'
+  const hasMaxLen = typeof schema.maxLength === 'number'
+  if (hasMinLen ? hasMaxLen : false) {
+    tags.push(`长度 ${schema.minLength}~${schema.maxLength}`)
+  } else if (hasMinLen) {
+    tags.push(`最短 ${schema.minLength}`)
+  } else if (hasMaxLen) {
+    tags.push(`最长 ${schema.maxLength}`)
+  }
+
+  if (typeof schema.pattern === 'string' ? schema.pattern.length > 0 : false) {
+    tags.push(`正则 ${schema.pattern}`)
+  }
+
+  return tags
+}
+
 function SchemaFields({
   schema,
   depth = 0,
@@ -90,6 +141,7 @@ function SchemaFields({
       {entries.map(([name, prop]: [string, any]) => {
         const isReq = reqSet.has(name)
         const typeStr = formatSchemaType(prop)
+        const constraints = formatSchemaConstraints(prop)
         const hasChildren = Boolean(prop?.properties || (prop?.type === 'array' ? prop?.items?.properties : false))
         return (
           <div key={name} className={depth > 0 ? 'py-1.5' : 'px-4 py-3'}>
@@ -103,6 +155,11 @@ function SchemaFields({
                       默认 {JSON.stringify(prop.default)}
                     </span>
                   ) : null}
+                  {constraints.map((c, ci) => (
+                    <span key={ci} className="text-[11px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-mono">
+                      {c}
+                    </span>
+                  ))}
                 </div>
                 {prop?.description ? (
                   <p className="text-xs text-zinc-500 mt-1 leading-relaxed">{prop.description}</p>
@@ -312,19 +369,35 @@ export function ApiDocDrawer({ item, currencySymbol, onClose }: ApiDocDrawerProp
               <div key={loc} className="space-y-2">
                 <h3 className="text-sm font-semibold text-zinc-900">{titleMap[loc]}</h3>
                 <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-white overflow-hidden">
-                  {list.map((p: any, idx: number) => (
+                  {list.map((p: any, idx: number) => {
+                    const pConstraints = formatSchemaConstraints(p.schema)
+                    return (
                     <div key={idx} className="px-4 py-3 flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <code className="text-[13px] font-semibold text-zinc-900">{p.name}</code>
-                          {p.required ? <span className="text-red-500 text-xs font-bold">*</span> : null}
+                          {p.required ? <span className="text-red-500 text-xs font-bold" title="必填">*</span> : null}
                           {p.schema?.default !== undefined ? (
                             <span className="text-[11px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-mono">
                               默认 {JSON.stringify(p.schema.default)}
                             </span>
                           ) : null}
+                          {pConstraints.map((c, ci) => (
+                            <span key={ci} className="text-[11px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-mono">
+                              {c}
+                            </span>
+                          ))}
                         </div>
                         {p.description ? <p className="text-xs text-zinc-500 mt-1">{p.description}</p> : null}
+                        {Array.isArray(p.schema?.enum) ? (
+                          <div className="flex flex-wrap gap-1 mt-1.5">
+                            {p.schema.enum.map((ev: any, ei: number) => (
+                              <span key={ei} className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-zinc-200 bg-zinc-50 text-zinc-700">
+                                {JSON.stringify(ev)}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                         {p.example !== undefined ? (
                           <div className="text-[11px] text-zinc-400 mt-1 font-mono">示例: {JSON.stringify(p.example)}</div>
                         ) : null}
@@ -333,7 +406,8 @@ export function ApiDocDrawer({ item, currencySymbol, onClose }: ApiDocDrawerProp
                         {formatSchemaType(p.schema)}
                       </span>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             )

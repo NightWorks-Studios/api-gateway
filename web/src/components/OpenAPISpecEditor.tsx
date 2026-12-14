@@ -13,6 +13,8 @@ interface FormParam {
   defaultVal: string;
   example: string;
   enumCsv: string;
+  minVal: string;
+  maxVal: string;
   description: string;
 }
 
@@ -23,6 +25,8 @@ interface BodyField {
   defaultVal: string;
   example: string;
   enumCsv: string;
+  minVal: string;
+  maxVal: string;
   description: string;
 }
 
@@ -88,6 +92,34 @@ function inferSchemaType(val: unknown): SchemaType {
   return 'string';
 }
 
+function readMinMax(schema: Record<string, unknown>, st: SchemaType): { minVal: string; maxVal: string } {
+  if (st === 'integer' || st === 'number') {
+    return { minVal: asStr(schema.minimum), maxVal: asStr(schema.maximum) };
+  }
+  if (st === 'array') {
+    return { minVal: asStr(schema.minItems), maxVal: asStr(schema.maxItems) };
+  }
+  if (st === 'string') {
+    return { minVal: asStr(schema.minLength), maxVal: asStr(schema.maxLength) };
+  }
+  return { minVal: '', maxVal: '' };
+}
+
+function applyMinMax(target: Record<string, unknown>, st: SchemaType, minVal: string, maxVal: string) {
+  const minNum = minVal.trim() !== '' ? Number(minVal.trim()) : NaN;
+  const maxNum = maxVal.trim() !== '' ? Number(maxVal.trim()) : NaN;
+  if (st === 'integer' || st === 'number') {
+    if (!Number.isNaN(minNum)) target.minimum = minNum;
+    if (!Number.isNaN(maxNum)) target.maximum = maxNum;
+  } else if (st === 'array') {
+    if (!Number.isNaN(minNum)) target.minItems = Math.trunc(minNum);
+    if (!Number.isNaN(maxNum)) target.maxItems = Math.trunc(maxNum);
+  } else if (st === 'string') {
+    if (!Number.isNaN(minNum)) target.minLength = Math.trunc(minNum);
+    if (!Number.isNaN(maxNum)) target.maxLength = Math.trunc(maxNum);
+  }
+}
+
 function extractFormState(spec: Record<string, unknown> | undefined): {
   params: FormParam[];
   bodyFields: BodyField[];
@@ -113,6 +145,7 @@ function extractFormState(spec: Record<string, unknown> | undefined): {
       const schema = asObj(p.schema) || {};
       const st = (typeof schema.type === 'string' ? schema.type : 'string') as SchemaType;
       const enumList = Array.isArray(schema.enum) ? schema.enum.map(String).join(', ') : '';
+      const mm = readMinMax(schema, st);
       params.push({
         name: typeof p.name === 'string' ? p.name : '',
         in: loc,
@@ -121,6 +154,8 @@ function extractFormState(spec: Record<string, unknown> | undefined): {
         defaultVal: asStr(schema.default),
         example: asStr(p.example !== undefined ? p.example : schema.example),
         enumCsv: enumList,
+        minVal: mm.minVal,
+        maxVal: mm.maxVal,
         description: typeof p.description === 'string' ? p.description : '',
       });
     }
@@ -142,6 +177,7 @@ function extractFormState(spec: Record<string, unknown> | undefined): {
           const prop = asObj(rawProp) || {};
           const st = (typeof prop.type === 'string' ? prop.type : 'string') as SchemaType;
           const enumList = Array.isArray(prop.enum) ? prop.enum.map(String).join(', ') : '';
+          const mm = readMinMax(prop, st);
           bodyFields.push({
             name: k,
             type: st,
@@ -149,6 +185,8 @@ function extractFormState(spec: Record<string, unknown> | undefined): {
             defaultVal: asStr(prop.default),
             example: asStr(prop.example),
             enumCsv: enumList,
+            minVal: mm.minVal,
+            maxVal: mm.maxVal,
             description: typeof prop.description === 'string' ? prop.description : '',
           });
         }
@@ -196,6 +234,7 @@ function buildSpecFromForm(
       if (p.enumCsv.trim()) {
         schema.enum = p.enumCsv.split(',').map((s) => parseTypedLiteral(s, p.type)).filter((v) => v !== undefined);
       }
+      applyMinMax(schema, p.type, p.minVal, p.maxVal);
       const ex = parseTypedLiteral(p.example, p.type);
       const out: Record<string, unknown> = {
         name: p.name.trim(),
@@ -228,6 +267,7 @@ function buildSpecFromForm(
       if (f.enumCsv.trim()) {
         prop.enum = f.enumCsv.split(',').map((s) => parseTypedLiteral(s, f.type)).filter((v) => v !== undefined);
       }
+      applyMinMax(prop, f.type, f.minVal, f.maxVal);
       properties[key] = prop;
       if (f.required) required.push(key);
       if (ex !== undefined) {
@@ -350,6 +390,8 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
           defaultVal: '',
           example: '',
           enumCsv: '',
+          minVal: '',
+          maxVal: '',
           description: '',
         });
       }
@@ -381,6 +423,8 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
           defaultVal: prev ? prev.defaultVal : '',
           example: asStr(v),
           enumCsv: prev ? prev.enumCsv : '',
+          minVal: prev ? prev.minVal : '',
+          maxVal: prev ? prev.maxVal : '',
           description: prev ? prev.description : '',
         });
       }
@@ -540,6 +584,8 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
                         defaultVal: '',
                         example: '',
                         enumCsv: '',
+                        minVal: '',
+                        maxVal: '',
                         description: '',
                       },
                     ];
@@ -642,8 +688,8 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
                     </div>
                     <div className="grid grid-cols-12 gap-2">
                       <Input
-                        className="col-span-3 h-7 text-xs font-mono"
-                        placeholder="默认值 (可选)"
+                        className="col-span-2 h-7 text-xs font-mono"
+                        placeholder="默认值"
                         value={p.defaultVal}
                         onChange={(e) => {
                           const next = params.map((item, i) => (i === idx ? { ...item, defaultVal: e.target.value } : item));
@@ -652,8 +698,8 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
                         }}
                       />
                       <Input
-                        className="col-span-3 h-7 text-xs font-mono"
-                        placeholder="枚举值,逗号分隔"
+                        className="col-span-2 h-7 text-xs font-mono"
+                        placeholder="枚举,逗号隔"
                         value={p.enumCsv}
                         onChange={(e) => {
                           const next = params.map((item, i) => (i === idx ? { ...item, enumCsv: e.target.value } : item));
@@ -662,7 +708,27 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
                         }}
                       />
                       <Input
-                        className="col-span-6 h-7 text-xs"
+                        className="col-span-2 h-7 text-xs font-mono"
+                        placeholder="最小/最短"
+                        value={p.minVal}
+                        onChange={(e) => {
+                          const next = params.map((item, i) => (i === idx ? { ...item, minVal: e.target.value } : item));
+                          setParams(next);
+                          emitVisual(next, bodyFields, bodyRequired, responseExample, notes);
+                        }}
+                      />
+                      <Input
+                        className="col-span-2 h-7 text-xs font-mono"
+                        placeholder="最大/最长"
+                        value={p.maxVal}
+                        onChange={(e) => {
+                          const next = params.map((item, i) => (i === idx ? { ...item, maxVal: e.target.value } : item));
+                          setParams(next);
+                          emitVisual(next, bodyFields, bodyRequired, responseExample, notes);
+                        }}
+                      />
+                      <Input
+                        className="col-span-4 h-7 text-xs"
                         placeholder="参数说明（显示在用户文档中）"
                         value={p.description}
                         onChange={(e) => {
@@ -711,6 +777,8 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
                         defaultVal: '',
                         example: '',
                         enumCsv: '',
+                        minVal: '',
+                        maxVal: '',
                         description: '',
                       },
                     ];
@@ -819,8 +887,8 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
                     </div>
                     <div className="grid grid-cols-12 gap-2">
                       <Input
-                        className="col-span-3 h-7 text-xs font-mono"
-                        placeholder="默认值 (可选)"
+                        className="col-span-2 h-7 text-xs font-mono"
+                        placeholder="默认值"
                         value={f.defaultVal}
                         onChange={(e) => {
                           const next = bodyFields.map((item, i) => (i === idx ? { ...item, defaultVal: e.target.value } : item));
@@ -829,8 +897,8 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
                         }}
                       />
                       <Input
-                        className="col-span-3 h-7 text-xs font-mono"
-                        placeholder="枚举值,逗号分隔"
+                        className="col-span-2 h-7 text-xs font-mono"
+                        placeholder="枚举,逗号隔"
                         value={f.enumCsv}
                         onChange={(e) => {
                           const next = bodyFields.map((item, i) => (i === idx ? { ...item, enumCsv: e.target.value } : item));
@@ -839,7 +907,27 @@ export function OpenAPISpecEditor({ value, onChange, routePath }: OpenAPISpecEdi
                         }}
                       />
                       <Input
-                        className="col-span-6 h-7 text-xs"
+                        className="col-span-2 h-7 text-xs font-mono"
+                        placeholder="最小/最少"
+                        value={f.minVal}
+                        onChange={(e) => {
+                          const next = bodyFields.map((item, i) => (i === idx ? { ...item, minVal: e.target.value } : item));
+                          setBodyFields(next);
+                          emitVisual(params, next, bodyRequired, responseExample, notes);
+                        }}
+                      />
+                      <Input
+                        className="col-span-2 h-7 text-xs font-mono"
+                        placeholder="最大/最多"
+                        value={f.maxVal}
+                        onChange={(e) => {
+                          const next = bodyFields.map((item, i) => (i === idx ? { ...item, maxVal: e.target.value } : item));
+                          setBodyFields(next);
+                          emitVisual(params, next, bodyRequired, responseExample, notes);
+                        }}
+                      />
+                      <Input
+                        className="col-span-4 h-7 text-xs"
                         placeholder="字段说明（显示在用户文档中）"
                         value={f.description}
                         onChange={(e) => {
