@@ -112,20 +112,23 @@ func (s *Server) handlePublicCatalog(w http.ResponseWriter, r *http.Request) {
 		writeServerErr(w, err)
 		return
 	}
+	groupNames := s.loadGroupNameMap(r.Context())
 	type pubItem struct {
-		ID              uint                  `json:"id"`
-		Name            string                `json:"name"`
-		Path            string                `json:"path"`
-		Methods         []string              `json:"methods"`
-		RequireAuth     bool                  `json:"require_auth"`
-		Description     string                `json:"description"`
-		BillingMode     string                `json:"billing_mode"`
-		PriceMicro      int64                 `json:"price_micro"`
-		ChargeCondition model.ChargeCondition `json:"charge_condition,omitempty"`
-		RateLimitRPM    int                   `json:"rate_limit_rpm"`
-		RateLimitQPS    int                   `json:"rate_limit_qps"`
-		RateLimitRPD    int                   `json:"rate_limit_rpd"`
-		OpenAPISpec     map[string]any        `json:"openapi_spec,omitempty"`
+		ID               uint                  `json:"id"`
+		Name             string                `json:"name"`
+		Path             string                `json:"path"`
+		Methods          []string              `json:"methods"`
+		RequireAuth      bool                  `json:"require_auth"`
+		Description      string                `json:"description"`
+		BillingMode      string                `json:"billing_mode"`
+		PriceMicro       int64                 `json:"price_micro"`
+		ChargeCondition  model.ChargeCondition `json:"charge_condition,omitempty"`
+		RateLimitRPM     int                   `json:"rate_limit_rpm"`
+		RateLimitQPS     int                   `json:"rate_limit_qps"`
+		RateLimitRPD     int                   `json:"rate_limit_rpd"`
+		DefaultRateLimit model.RateLimitRule   `json:"default_rate_limit"`
+		GroupRateLimits  []catalogGroupLimit   `json:"group_rate_limits,omitempty"`
+		OpenAPISpec      map[string]any        `json:"openapi_spec,omitempty"`
 	}
 	items := make([]pubItem, 0, len(routes))
 	for _, rt := range routes {
@@ -146,6 +149,12 @@ func (s *Server) handlePublicCatalog(w http.ResponseWriter, r *http.Request) {
 			RateLimitRPM:    rt.RateLimitRPM,
 			RateLimitQPS:    rt.RateLimitQPS,
 			RateLimitRPD:    rt.RateLimitRPD,
+			DefaultRateLimit: model.RateLimitRule{
+				QPS: rt.RateLimitQPS,
+				RPM: rt.RateLimitRPM,
+				RPD: rt.RateLimitRPD,
+			},
+			GroupRateLimits: buildCatalogGroupLimits(rt, groupNames, 0),
 			OpenAPISpec:     rt.OpenAPISpec.Data,
 		})
 	}

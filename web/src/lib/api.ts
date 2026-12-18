@@ -78,6 +78,15 @@ export interface ChargeCondition {
   json_match?: { path: string; operator: string; value?: any } | null
 }
 
+export interface CatalogGroupLimit {
+  group_id: number
+  group_name: string
+  qps: number
+  rpm: number
+  rpd: number
+  is_current?: boolean
+}
+
 export interface PublicCatalogItem {
   id: number
   name: string
@@ -93,6 +102,9 @@ export interface PublicCatalogItem {
   rate_limit_rpm: number
   rate_limit_qps: number
   rate_limit_rpd?: number
+  default_rate_limit?: RateLimitRule
+  group_rate_limit_applied?: boolean
+  group_rate_limits?: CatalogGroupLimit[]
   openapi_spec?: Record<string, any> | null
 }
 

@@ -3,6 +3,7 @@ import { Copy, Check, Plus, Trash2, KeyRound, Gift, Lock, Download, Megaphone, S
 import {
   apiRequest,
   downloadCsv,
+  getConsoleBase,
   type APIKeyItem,
   type PublicCatalogItem,
   type TrendPoint,
@@ -495,7 +496,7 @@ export function CatalogPage({ currency }: { currency: string }) {
           <p className="text-xs text-zinc-500 mt-0.5">当前网关开放调用的接口及您所在分组折后单价，点击「查看文档」查看参数与示例</p>
         </div>
         <a
-          href="/console/api/public/openapi.json"
+          href={`${getConsoleBase()}/api/public/openapi.json`}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
@@ -514,15 +515,21 @@ export function CatalogPage({ currency }: { currency: string }) {
                   <th className="px-4 py-3 font-medium">方法</th>
                   <th className="px-4 py-3 font-medium">计费模式</th>
                   <th className="px-4 py-3 font-medium">折后单价</th>
+                  <th className="px-4 py-3 font-medium">限速</th>
                   <th className="px-4 py-3 font-medium">说明</th>
                   <th className="px-4 py-3 text-right font-medium">文档</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {items.length === 0 && (
-                  <tr><td colSpan={6} className="px-4 py-8 text-center text-xs text-zinc-400">暂无可用接口</td></tr>
+                  <tr><td colSpan={8} className="px-4 py-8 text-center text-xs text-zinc-400">暂无可用接口</td></tr>
                 )}
-                {items.map((it) => (
+                {items.map((it) => {
+                  const limits: string[] = []
+                  if (it.rate_limit_qps > 0) limits.push(`${it.rate_limit_qps}/s`)
+                  if (it.rate_limit_rpm > 0) limits.push(`${it.rate_limit_rpm}/m`)
+                  if ((it.rate_limit_rpd ?? 0) > 0) limits.push(`${it.rate_limit_rpd}/d`)
+                  return (
                   <tr key={it.id} className="hover:bg-zinc-50/50">
                     <td className="px-4 py-3 font-medium">{it.name}</td>
                     <td className="px-4 py-3 font-mono text-xs">{it.path}</td>
@@ -533,6 +540,9 @@ export function CatalogPage({ currency }: { currency: string }) {
                     <td className="px-4 py-3 font-mono text-xs">
                       {it.billing_mode === 'free' ? '免费' : `${currency}${formatMicro(it.effective_price_micro ?? it.price_micro)} / 次`}
                     </td>
+                    <td className="px-4 py-3 font-mono text-xs text-zinc-600 whitespace-nowrap">
+                      {limits.length > 0 ? limits.join(' · ') : '不限速'}
+                    </td>
                     <td className="px-4 py-3 text-xs text-zinc-500">{it.description || '-'}</td>
                     <td className="px-4 py-3 text-right">
                       <Button variant="outline" size="sm" onClick={() => setDocItem(it)}>
@@ -540,7 +550,8 @@ export function CatalogPage({ currency }: { currency: string }) {
                       </Button>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>

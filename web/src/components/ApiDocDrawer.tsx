@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
-import { Check, Copy, ExternalLink, FileCode2, X } from 'lucide-react'
-import type { PublicCatalogItem } from '../lib/api'
+import { Check, Copy, ExternalLink, FileCode2, Gauge, X } from 'lucide-react'
+import { getConsoleBase, type PublicCatalogItem } from '../lib/api'
 import { Badge, Button } from './ui/primitives'
 
 interface ApiDocDrawerProps {
@@ -310,7 +310,7 @@ export function ApiDocDrawer({ item, currencySymbol, onClose }: ApiDocDrawerProp
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <a
-              href="/console/api/public/openapi.json"
+              href={`${getConsoleBase()}/api/public/openapi.json`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-xs text-zinc-600 hover:text-zinc-900 px-2.5 h-7 rounded-md border border-zinc-200 bg-white"
@@ -352,12 +352,72 @@ export function ApiDocDrawer({ item, currencySymbol, onClose }: ApiDocDrawerProp
               {item.billing_mode === 'per_success' ? (
                 <span>
                   计费条件：按成功计费
-                  {item.charge_condition?.http_status?.length ? ` (HTTP ${item.charge_condition.http_status.join('/')})` : ' (HTTP 2xx)'}
+                  {item.charge_condition?.http_status?.length ? ` (HTTP ${item.charge_condition.http_status.join('/')})` : ' (HTTP 200)'}
                   {item.charge_condition?.json_match?.path ? ` 且 ${item.charge_condition.json_match.path} ${item.charge_condition.json_match.operator || 'eq'} ${JSON.stringify(item.charge_condition.json_match.value)}` : ''}
                 </span>
               ) : null}
               {item.billing_mode === 'per_call' ? <span>计费条件：按次计费</span> : null}
             </div>
+
+            {/* Rate Limit Info */}
+            {(() => {
+              const groups = item.group_rate_limits || []
+              const hasGroups = groups.length > 0
+              const defQps = item.default_rate_limit?.qps ?? item.rate_limit_qps ?? 0
+              const defRpm = item.default_rate_limit?.rpm ?? item.rate_limit_rpm ?? 0
+              const defRpd = item.default_rate_limit?.rpd ?? item.rate_limit_rpd ?? 0
+              const fmtLimit = (qps: number, rpm: number, rpd: number) => {
+                const parts: string[] = []
+                if (qps > 0) parts.push(`${qps} 次/秒`)
+                if (rpm > 0) parts.push(`${rpm} 次/分`)
+                if (rpd > 0) parts.push(`${rpd} 次/天`)
+                return parts.length > 0 ? parts.join(' · ') : '不限速'
+              }
+              const defaultLabel = item.require_auth
+                ? (hasGroups ? '默认（其他未配置分组）' : '默认（所有分组）')
+                : (hasGroups ? '无 Key（按 IP） / 其他分组' : '无 Key（按 IP） / 默认')
+              return (
+                <div className="pt-2.5 border-t border-zinc-100">
+                  <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 overflow-hidden">
+                    <div className="px-3 py-1.5 border-b border-zinc-200/70 text-[11px] font-medium text-zinc-500 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-zinc-600">
+                        <Gauge className="h-3.5 w-3.5 text-zinc-400" />
+                        限速策略
+                      </span>
+                      <span className="font-normal text-zinc-400">
+                        {item.require_auth ? '需 API Key · 按用户统计' : '无 Key 按 IP · 携带 Key 按分组'}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-zinc-200/60 text-xs">
+                      <div className="px-3 py-2 flex items-center justify-between gap-2">
+                        <span className="text-zinc-600">{defaultLabel}</span>
+                        <span className="font-mono text-[11px] text-zinc-800">
+                          {fmtLimit(defQps, defRpm, defRpd)}
+                        </span>
+                      </div>
+                      {groups.map((gl) => (
+                        <div
+                          key={gl.group_id}
+                          className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                            gl.is_current ? 'bg-zinc-900/[0.04] font-medium' : ''
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 text-zinc-800">
+                            <span>{gl.group_name}</span>
+                            {gl.is_current ? (
+                              <Badge variant="default" className="text-[10px] px-1.5 py-0">当前分组</Badge>
+                            ) : null}
+                          </span>
+                          <span className="font-mono text-[11px] text-zinc-800">
+                            {fmtLimit(gl.qps, gl.rpm, gl.rpd)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )
+            })()}
           </div>
 
           {/* Parameters (Path / Query / Header) */}

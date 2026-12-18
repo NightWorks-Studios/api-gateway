@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -139,6 +140,65 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"token": tok, "user": u})
 }
 
+type catalogGroupLimit struct {
+	GroupID   uint   `json:"group_id"`
+	GroupName string `json:"group_name"`
+	QPS       int    `json:"qps"`
+	RPM       int    `json:"rpm"`
+	RPD       int    `json:"rpd"`
+	IsCurrent bool   `json:"is_current,omitempty"`
+}
+
+func (s *Server) loadGroupNameMap(ctx context.Context) map[uint]string {
+	var groups []model.UserGroup
+	out := make(map[uint]string)
+	if err := s.db.WithContext(ctx).Order("id asc").Find(&groups).Error; err != nil {
+		return out
+	}
+	for _, g := range groups {
+		out[g.ID] = g.Name
+	}
+	return out
+}
+
+func buildCatalogGroupLimits(rt model.Route, groupNames map[uint]string, currentGroupID uint) []catalogGroupLimit {
+	if len(rt.GroupLimits.Data) == 0 {
+		return nil
+	}
+	out := make([]catalogGroupLimit, 0, len(rt.GroupLimits.Data))
+	for k, rule := range rt.GroupLimits.Data {
+		gid64, err := strconv.ParseUint(strings.TrimSpace(k), 10, 64)
+		if err != nil || gid64 == 0 {
+			continue
+		}
+		gid := uint(gid64)
+		effQPS, effRPM, effRPD := rt.RateLimitQPS, rt.RateLimitRPM, rt.RateLimitRPD
+		if rule.QPS > 0 {
+			effQPS = rule.QPS
+		}
+		if rule.RPM > 0 {
+			effRPM = rule.RPM
+		}
+		if rule.RPD > 0 {
+			effRPD = rule.RPD
+		}
+		name := groupNames[gid]
+		if name == "" {
+			name = "分组 #" + strconv.FormatUint(gid64, 10)
+		}
+		out = append(out, catalogGroupLimit{
+			GroupID:   gid,
+			GroupName: name,
+			QPS:       effQPS,
+			RPM:       effRPM,
+			RPD:       effRPD,
+			IsCurrent: currentGroupID > 0 && gid == currentGroupID,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].GroupID < out[j].GroupID })
+	return out
+}
+
 func (s *Server) handleCatalogRoutes(w http.ResponseWriter, r *http.Request) {
 	c := currentClaims(r)
 	var u model.User
@@ -155,30 +215,53 @@ func (s *Server) handleCatalogRoutes(w http.ResponseWriter, r *http.Request) {
 		writeServerErr(w, err)
 		return
 	}
+	groupNames := s.loadGroupNameMap(r.Context())
 
 	type catalogItem struct {
-		ID                  uint                  `json:"id"`
-		Name                string                `json:"name"`
-		Path                string                `json:"path"`
-		Methods             []string              `json:"methods"`
-		RequireAuth         bool                  `json:"require_auth"`
-		Description         string                `json:"description"`
-		BillingMode         string                `json:"billing_mode"`
-		BasePriceMicro      int64                 `json:"base_price_micro"`
-		EffectivePriceMicro int64                 `json:"effective_price_micro"`
-		ChargeCondition     model.ChargeCondition `json:"charge_condition,omitempty"`
-		RateLimitRPM        int                   `json:"rate_limit_rpm"`
-		RateLimitQPS        int                   `json:"rate_limit_qps"`
-		RateLimitRPD        int                   `json:"rate_limit_rpd"`
-		OpenAPISpec         map[string]any        `json:"openapi_spec,omitempty"`
+		ID                    uint                  `json:"id"`
+		Name                  string                `json:"name"`
+		Path                  string                `json:"path"`
+		Methods               []string              `json:"methods"`
+		RequireAuth           bool                  `json:"require_auth"`
+		Description           string                `json:"description"`
+		BillingMode           string                `json:"billing_mode"`
+		BasePriceMicro        int64                 `json:"base_price_micro"`
+		EffectivePriceMicro   int64                 `json:"effective_price_micro"`
+		ChargeCondition       model.ChargeCondition `json:"charge_condition,omitempty"`
+		RateLimitRPM          int                   `json:"rate_limit_rpm"`
+		RateLimitQPS          int                   `json:"rate_limit_qps"`
+		RateLimitRPD          int                   `json:"rate_limit_rpd"`
+		DefaultRateLimit      model.RateLimitRule   `json:"default_rate_limit"`
+		GroupRateLimitApplied bool                  `json:"group_rate_limit_applied,omitempty"`
+		GroupRateLimits       []catalogGroupLimit   `json:"group_rate_limits,omitempty"`
+		OpenAPISpec           map[string]any        `json:"openapi_spec,omitempty"`
 	}
 
+	groupKey := strconv.FormatUint(uint64(u.GroupID), 10)
 	items := make([]catalogItem, 0, len(routes))
 	for _, rt := range routes {
 		spec := rt.BillingSpec.Data
 		mode := spec.Mode
 		if mode == "" {
 			mode = "free"
+		}
+		rQPS, rRPM, rRPD := rt.RateLimitQPS, rt.RateLimitRPM, rt.RateLimitRPD
+		groupApplied := false
+		if u.GroupID > 0 {
+			if gRule, ok := rt.GroupLimits.Data[groupKey]; ok {
+				if gRule.QPS > 0 {
+					rQPS = gRule.QPS
+					groupApplied = true
+				}
+				if gRule.RPM > 0 {
+					rRPM = gRule.RPM
+					groupApplied = true
+				}
+				if gRule.RPD > 0 {
+					rRPD = gRule.RPD
+					groupApplied = true
+				}
+			}
 		}
 		items = append(items, catalogItem{
 			ID:                  rt.ID,
@@ -191,10 +274,17 @@ func (s *Server) handleCatalogRoutes(w http.ResponseWriter, r *http.Request) {
 			BasePriceMicro:      spec.PriceMicro,
 			EffectivePriceMicro: billing.EffectivePrice(spec, discountRate),
 			ChargeCondition:     spec.ChargeCondition,
-			RateLimitRPM:        rt.RateLimitRPM,
-			RateLimitQPS:        rt.RateLimitQPS,
-			RateLimitRPD:        rt.RateLimitRPD,
-			OpenAPISpec:         rt.OpenAPISpec.Data,
+			RateLimitRPM:        rRPM,
+			RateLimitQPS:        rQPS,
+			RateLimitRPD:        rRPD,
+			DefaultRateLimit: model.RateLimitRule{
+				QPS: rt.RateLimitQPS,
+				RPM: rt.RateLimitRPM,
+				RPD: rt.RateLimitRPD,
+			},
+			GroupRateLimitApplied: groupApplied,
+			GroupRateLimits:       buildCatalogGroupLimits(rt, groupNames, u.GroupID),
+			OpenAPISpec:           rt.OpenAPISpec.Data,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

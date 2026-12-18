@@ -173,6 +173,7 @@ export function HomePage({
                       <th className="px-4 py-3 font-medium">路径 / 方法</th>
                       <th className="px-4 py-3 font-medium">计费模式</th>
                       <th className="px-4 py-3 font-medium">基准单价</th>
+                      <th className="px-4 py-3 font-medium">限速</th>
                       <th className="px-4 py-3 font-medium">说明</th>
                       <th className="px-4 py-3 text-right font-medium">文档</th>
                     </tr>
@@ -180,18 +181,23 @@ export function HomePage({
                   <tbody className="divide-y divide-zinc-100">
                     {loading ? (
                       <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-xs text-zinc-400">
+                        <td colSpan={7} className="px-4 py-8 text-center text-xs text-zinc-400">
                           加载接口目录中...
                         </td>
                       </tr>
                     ) : catalog.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-xs text-zinc-400">
+                        <td colSpan={7} className="px-4 py-8 text-center text-xs text-zinc-400">
                           暂未发布公开接口，管理员可在后台「路由映射」中添加
                         </td>
                       </tr>
                     ) : (
-                      catalog.map((item) => (
+                      catalog.map((item) => {
+                        const limits: string[] = []
+                        if (item.rate_limit_qps > 0) limits.push(`${item.rate_limit_qps}/s`)
+                        if (item.rate_limit_rpm > 0) limits.push(`${item.rate_limit_rpm}/m`)
+                        if ((item.rate_limit_rpd ?? 0) > 0) limits.push(`${item.rate_limit_rpd}/d`)
+                        return (
                         <tr key={item.id} className="hover:bg-zinc-50/60">
                           <td className="px-4 py-3 font-medium text-zinc-950">{item.name}</td>
                           <td className="px-4 py-3">
@@ -210,6 +216,9 @@ export function HomePage({
                               ? '免费'
                               : `${currency}${formatMicro(item.price_micro)} / 次`}
                           </td>
+                          <td className="px-4 py-3 font-mono text-xs text-zinc-600 whitespace-nowrap">
+                            {limits.length > 0 ? limits.join(' · ') : '不限速'}
+                          </td>
                           <td className="px-4 py-3 text-xs text-zinc-500">{item.description || '—'}</td>
                           <td className="px-4 py-3 text-right">
                             <Button variant="outline" size="sm" onClick={() => setDocItem(item)}>
@@ -217,7 +226,8 @@ export function HomePage({
                             </Button>
                           </td>
                         </tr>
-                      ))
+                        )
+                      })
                     )}
                   </tbody>
                 </table>
